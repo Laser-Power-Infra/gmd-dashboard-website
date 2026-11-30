@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import PurchasePage from '@/components/purchase/PurchasePage';
 import { getCurrentUser } from '@/lib/auth/session';
-import { catalogQuery, parseCatalogParams } from '@/app/purchase/catalog';
+import { ORDERING_PAUSED, catalogQuery, parseCatalogParams } from '@/app/purchase/catalog';
 import { countCatalog, getCatalogOptions, getCatalogPage, getTypeShowcase } from '@/app/purchase/data';
 
 const PAGE_SIZE = 24;
@@ -16,7 +16,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const subject = [f.type[0] && titleCase(f.type[0]), f.size[0], f.pn[0], f.moc[0]].filter(Boolean).join(' ');
   return {
     title: subject ? `${subject} - Ready Stock Valves` : 'Ready Stock Valves & Spares Catalogue',
-    description: `Browse ${subject || 'GM Dalui industrial valves, spares and pipeline accessories'} in ready stock at our Howrah works. Build a list and request a quotation.`,
+    description: `Browse ${subject || 'GM Dalui industrial valves, spares and pipeline accessories'} in ready stock at our Howrah works.${ORDERING_PAUSED ? '' : ' Build a list and request a quotation.'}`,
     // Filter pages are real landing pages; free-text search and out-of-range pages are not.
     alternates: { canonical: `/purchase${catalogQuery({ ...f, q: '' })}` },
     ...(f.q || f.page > pageCount ? { robots: { index: false, follow: true } } : {}),

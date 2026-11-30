@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 import { displayName, rupees } from '@/app/purchase/catalog';
+=======
+import { ORDERING_PAUSED, displayName } from '@/app/purchase/catalog';
+>>>>>>> 102c0590146e03dc2fd241aec813b1c176786cb7
 import PayButton from '@/components/cost/PayButton';
 import { canPayOnline, formatRupees } from '@/lib/razorpay';
 import type { CostItem, PurchaseLine } from '@/lib/schemas/cost';
@@ -34,6 +38,7 @@ function stage(row: OrderRow): { label: string; tone: 'wait' | 'act' | 'done' | 
     case 'CONTACTED':
       return { label: 'In discussion', tone: 'wait' };
     case 'QUOTED':
+      if (ORDERING_PAUSED) return { label: 'Pricing under review', tone: 'wait' };
       return canPayOnline(row.quotedAmount)
         ? { label: 'Ready to pay', tone: 'act' }
         : { label: 'Quotation sent by email', tone: 'wait' };
@@ -62,7 +67,9 @@ export default function CostOrders({ rows }: { rows: OrderRow[] }) {
         const first = items.length ? lineName(items[0]).split(',')[0] : 'Empty request';
         const more = items.length - 1;
         const st = stage(row);
-        const payable = row.status === 'QUOTED' && canPayOnline(row.quotedAmount);
+        const payable = !ORDERING_PAUSED && row.status === 'QUOTED' && canPayOnline(row.quotedAmount);
+        // Paused: only an amount the buyer already paid is shown.
+        const showAmount = row.quotedAmount && (!ORDERING_PAUSED || row.status === 'PAID');
 
         return (
           <li key={row.id} className={s.order}>
@@ -77,7 +84,7 @@ export default function CostOrders({ rows }: { rows: OrderRow[] }) {
                 {more > 0 && <span className={s.more}> and {more} more</span>}
               </p>
 
-              <p className={s.amount}>{row.quotedAmount ? formatRupees(row.quotedAmount) : <span>To be quoted</span>}</p>
+              <p className={s.amount}>{showAmount ? formatRupees(row.quotedAmount!) : <span>To be quoted</span>}</p>
 
               <div className={s.next}>
                 <span className={s.stage} data-tone={st.tone}>
@@ -109,7 +116,7 @@ export default function CostOrders({ rows }: { rows: OrderRow[] }) {
                       </p>
                     </div>
                     <p className={s.linePrice}>
-                      {isPurchaseLine(i) && i.unitPrice != null ? (
+                      {!ORDERING_PAUSED && isPurchaseLine(i) && i.unitPrice != null ? (
                         <>
                           {rupees(i.unitPrice * i.quantity)}
                           {i.quantity > 1 && <small>{rupees(i.unitPrice)} each</small>}

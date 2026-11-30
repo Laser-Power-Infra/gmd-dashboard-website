@@ -1,6 +1,7 @@
 'use server';
 
 import { z } from 'zod';
+import { ORDERING_PAUSED } from '@/app/purchase/catalog';
 import { prisma } from '@/lib/prisma';
 import { canPayOnline, createOrder, markPaid, verifyPaymentSignature } from '@/lib/razorpay';
 import { getCurrentUser } from '@/lib/auth/session';
@@ -105,6 +106,7 @@ export async function startPayment(costRequestId: string): Promise<
 > {
   const user = await getCurrentUser();
   if (!user) return { ok: false, message: 'Please sign in again.' };
+  if (ORDERING_PAUSED) return { ok: false, message: 'Online payment is paused for now.' };
   const keyId = process.env.RAZORPAY_KEY_ID;
   if (!keyId) return { ok: false, message: 'Online payment is not available right now.' };
 
