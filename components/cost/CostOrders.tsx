@@ -1,8 +1,4 @@
-<<<<<<< HEAD
-import { displayName, rupees } from '@/app/purchase/catalog';
-=======
-import { ORDERING_PAUSED, displayName } from '@/app/purchase/catalog';
->>>>>>> 102c0590146e03dc2fd241aec813b1c176786cb7
+import { ORDERING_PAUSED, displayName, rupees } from '@/app/purchase/catalog';
 import PayButton from '@/components/cost/PayButton';
 import { canPayOnline, formatRupees } from '@/lib/razorpay';
 import type { CostItem, PurchaseLine } from '@/lib/schemas/cost';
