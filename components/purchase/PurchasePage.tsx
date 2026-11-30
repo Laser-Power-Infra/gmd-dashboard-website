@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 
 import {
   FACETS,
+  ORDERING_PAUSED,
   catalogQuery,
   displayName,
   toggle,
@@ -148,8 +149,8 @@ export default function PurchasePage({
           <div className={s.heading}>
             <h1 className={s.title}>Ready stock</h1>
             <p className={s.lede}>
-              {catalogSize.toLocaleString('en-IN')} valves and spares, priced and ready to despatch from our Howrah
-              works.
+              {catalogSize.toLocaleString('en-IN')} valves and spares, {!ORDERING_PAUSED && 'priced and '}ready to
+              despatch from our Howrah works.
             </p>
           </div>
 
@@ -190,18 +191,20 @@ export default function PurchasePage({
               Filters
               {active.length > 0 && <span className={s.badge}>{active.length}</span>}
             </button>
-            <button type="button" className={s.listButton} onClick={() => setOpen('list')}>
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M4 5h12M4 10h12M4 15h8" />
-              </svg>
-              Your list
-              {count > 0 && (
-                <span className={s.listMeta}>
-                  <span className={s.badge}>{count}</span>
-                  {listTotal}
-                </span>
-              )}
-            </button>
+            {!ORDERING_PAUSED && (
+              <button type="button" className={s.listButton} onClick={() => setOpen('list')}>
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M4 5h12M4 10h12M4 15h8" />
+                </svg>
+                Your list
+                {count > 0 && (
+                  <span className={s.listMeta}>
+                    <span className={s.badge}>{count}</span>
+                    {listTotal}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </header>
 
@@ -278,7 +281,7 @@ export default function PurchasePage({
       </div>
 
       {/* Phones: the list stays one tap away at the bottom once it has items. */}
-      {count > 0 && !open && (
+      {!ORDERING_PAUSED && count > 0 && !open && (
         <div className={s.bar}>
           <span>
             {count} {count === 1 ? 'item' : 'items'}
@@ -301,7 +304,8 @@ export default function PurchasePage({
         aria-label="Your list"
         tabIndex={-1}
       >
-        <ListPanel list={list} isSignedIn={isSignedIn} onClose={() => setOpen(null)} />
+        {/* Paused: a list saved in this browser earlier still holds old prices, so it is not rendered. */}
+        {!ORDERING_PAUSED && <ListPanel list={list} isSignedIn={isSignedIn} onClose={() => setOpen(null)} />}
       </div>
       <div
         ref={open === 'filters' ? sheetRef : undefined}
@@ -548,7 +552,11 @@ function Card({
             {item.price ?? <span className={s.onRequest}>Price on request</span>}
             {item.price && <span className={s.per}>per {item.unit.toLowerCase() === 'no' ? 'piece' : item.unit.toLowerCase()}</span>}
           </p>
-          {inList ? (
+          {ORDERING_PAUSED ? (
+            <button type="button" className={s.add} disabled>
+              Ordering paused
+            </button>
+          ) : inList ? (
             <div className={s.inList}>
               <span>In your list</span>
               <Stepper item={inList} list={list} label={name} />

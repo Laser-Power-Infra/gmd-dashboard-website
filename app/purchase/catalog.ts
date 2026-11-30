@@ -10,6 +10,12 @@
  * can import it under plain node.
  */
 
+/**
+ * true = prices hidden and ordering/payment off on /purchase and /cost. The synced prices
+ * are cost prices, not selling prices; set to false only once selling prices are loaded.
+ */
+export const ORDERING_PAUSED: boolean = true;
+
 export interface StockItem {
   /** Unique listing key - item code alone is not unique (9 codes carry two different specs). */
   key: string;

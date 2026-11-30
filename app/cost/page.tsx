@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { ORDERING_PAUSED } from '@/app/purchase/catalog';
 import CostOrders from '@/components/cost/CostOrders';
 import EstimateForm from '@/components/cost/EstimateForm';
 import s from '@/components/cost/cost.module.css';
@@ -52,7 +53,7 @@ export default async function Page({ searchParams }: Props) {
         <header className={s.intro}>
           <h1 className={s.title}>Quotes and orders</h1>
           <p className={s.lede}>
-            {toPay > 0
+            {toPay > 0 && !ORDERING_PAUSED
               ? `${toPay} ${toPay === 1 ? 'quote is' : 'quotes are'} ready for you.`
               : 'Track what you have ordered, or ask us to estimate a made-to-order valve.'}
           </p>

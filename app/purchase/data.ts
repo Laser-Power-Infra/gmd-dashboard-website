@@ -1,6 +1,13 @@
 import 'server-only';
 
-import { catalogWhere, cleanItemName, stockKey, toStockItem, type CatalogFilters } from '@/app/purchase/catalog';
+import {
+  ORDERING_PAUSED,
+  catalogWhere,
+  cleanItemName,
+  stockKey,
+  toStockItem,
+  type CatalogFilters,
+} from '@/app/purchase/catalog';
 import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
 
@@ -28,7 +35,9 @@ export async function getCatalogPage(f: CatalogFilters, pageSize: number) {
     skip: (page - 1) * pageSize,
     take: pageSize,
   });
-  return { items: rows.map(toStockItem), total, page, pageCount };
+  // Paused: the price is dropped here, on the server, so it never reaches the browser.
+  const items = rows.map((r) => toStockItem(ORDERING_PAUSED ? { ...r, price: null } : r));
+  return { items, total, page, pageCount };
 }
 
 /**
@@ -91,7 +100,7 @@ export async function resolveStockLines(input: StockLineInput[]) {
       quantity: line.quantity,
       remarks: line.remarks,
       /** Rupees from the DB; the Buy Now total is built from this, never from the browser. */
-      unitPrice: row.price == null ? null : Number(row.price),
+      unitPrice: ORDERING_PAUSED || row.price == null ? null : Number(row.price),
     });
   }
   return { lines, unknown };
