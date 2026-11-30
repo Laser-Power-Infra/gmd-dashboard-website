@@ -118,6 +118,47 @@ const injected = enquirySchema.parse({ ...VALVE, price: 1, valveName: 'Fake Valv
 assert.ok(!('price' in injected) && !('valveName' in injected) && !('total' in injected),
   'unknown client-supplied fields must be stripped, never forwarded');
 
+/* ── Performance review ──────────────────────────────────── */
+const REVIEW = {
+  kind: 'review',
+  name: 'Alok Das',
+  designation: 'Site Engineer',
+  company: 'Industrial Ent.',
+  email: 'alok@example.com',
+  phone: '+91 98765 43210',
+  rating: '4',
+  message: 'Valves held up well.',
+  otherProject: 'Riverside WTP',
+};
+assert.equal(enquirySchema.parse(REVIEW).rating, 4);
+assert.equal(enquirySchema.parse({ ...REVIEW, designation: undefined }).designation, '', 'designation is optional');
+bad({ ...REVIEW, phone: '' });                  // contact number is required
+bad({ ...REVIEW, phone: 'call me maybe' });
+bad({ ...REVIEW, otherProject: '   ' });        // no project at all
+bad({ ...REVIEW, rating: 6 });
+bad({ ...REVIEW, message: '' });
+
+/* A listed project the server does not offer is rejected, not stored. */
+let reviewRes = await post({ ...REVIEW, projects: ['Invented Project'] });
+assert.equal(reviewRes.status, 400);
+assert.ok((await reviewRes.json()).errors.projects);
+assert.equal(rows.length, 0);
+
+{
+  const realError = console.error;
+  console.error = () => {};
+  delete process.env.ENQUIRY_WEBHOOK_URL; // unconfigured mail: nothing leaves this machine
+  reviewRes = await post(REVIEW);
+  console.error = realError;
+}
+assert.equal(reviewRes.status, 200, 'a saved review is a success even with mail unconfigured');
+assert.equal(rows[0].kind, 'review');
+assert.equal(rows[0].phone, '+91 98765 43210');
+assert.match(rows[0].details, /Designation: Site Engineer/);
+assert.match(rows[0].details, /- Other: Riverside WTP/);
+rows = [];
+console.log('review checks passed');
+
 /* ── The modal's options must match the server enum ──────── */
 const modal = fs.readFileSync(path.join(root, 'components', 'layout', 'GetQuoteModal.tsx'), 'utf8');
 const options = [...modal.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);

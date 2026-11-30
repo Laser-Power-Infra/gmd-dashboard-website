@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { catalogWhere, cleanItemName, stockKey, toStockItem, type CatalogFilters } from '@/app/purchase/catalog';
+import { catalogWhere, cleanItemName, sellingPrice, stockKey, toStockItem, type CatalogFilters } from '@/app/purchase/catalog';
 import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
 
@@ -90,8 +90,8 @@ export async function resolveStockLines(input: StockLineInput[]) {
       inStock: m.rowCount ?? 1,
       quantity: line.quantity,
       remarks: line.remarks,
-      /** Rupees from the DB; the Buy Now total is built from this, never from the browser. */
-      unitPrice: row.price == null ? null : Number(row.price),
+      /** Selling price (DB cost + VA%); the Buy Now total is built from this, never from the browser. */
+      unitPrice: row.price == null ? null : sellingPrice(Number(row.price), row.itemName),
     });
   }
   return { lines, unknown };

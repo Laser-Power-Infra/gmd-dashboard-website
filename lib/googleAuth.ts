@@ -28,18 +28,21 @@ export function getOAuthClient(): OAuth2Client {
   const credentialsPath = path.join(process.cwd(), "credentials.json");
   const tokenPath = path.join(process.cwd(), "token.json");
 
-  if (!fs.existsSync(credentialsPath)) {
+  // Hosts without the two files (e.g. serverless) carry the same JSON in env.
+  const envCredentials = process.env.GOOGLE_CREDENTIALS_JSON;
+  const envToken = process.env.GOOGLE_TOKEN_JSON;
+  if (!envCredentials && !fs.existsSync(credentialsPath)) {
     throw new Error(
-      `Missing credentials.json in the project root. Expected: ${credentialsPath}`,
+      `Missing credentials.json in the project root (or GOOGLE_CREDENTIALS_JSON). Expected: ${credentialsPath}`,
     );
   }
-  if (!fs.existsSync(tokenPath)) {
+  if (!envToken && !fs.existsSync(tokenPath)) {
     throw new Error(
-      `Missing token.json in the project root. Expected: ${tokenPath}`,
+      `Missing token.json in the project root (or GOOGLE_TOKEN_JSON). Expected: ${tokenPath}`,
     );
   }
 
-  const credentials = JSON.parse(fs.readFileSync(credentialsPath, "utf8")) as {
+  const credentials = JSON.parse(envCredentials ?? fs.readFileSync(credentialsPath, "utf8")) as {
     installed?: {
       client_id: string;
       client_secret: string;
@@ -51,7 +54,7 @@ export function getOAuthClient(): OAuth2Client {
       redirect_uris?: string[];
     };
   };
-  const tokenData = JSON.parse(fs.readFileSync(tokenPath, "utf8")) as {
+  const tokenData = JSON.parse(envToken ?? fs.readFileSync(tokenPath, "utf8")) as {
     token?: string;
     access_token?: string;
     refresh_token?: string;

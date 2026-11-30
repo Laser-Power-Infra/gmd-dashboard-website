@@ -15,7 +15,7 @@ import { sendEnquiry, type NotifyResult } from '@/lib/notify';
  */
 
 export type EnquiryRow = {
-  kind: 'quote' | 'valve' | 'purchase';
+  kind: 'quote' | 'valve' | 'purchase' | 'review';
   name: string;
   company: string;
   email: string;

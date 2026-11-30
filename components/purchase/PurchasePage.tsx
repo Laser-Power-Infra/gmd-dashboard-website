@@ -10,6 +10,7 @@ import {
   FACETS,
   catalogQuery,
   displayName,
+  rupees,
   toggle,
   type CatalogFilters,
   type FacetKey,
@@ -21,7 +22,6 @@ import { MAX_NOTES, MAX_QTY, MAX_REMARKS, clampQty, qtyError, useEnquiryList, ty
 import s from './purchase.module.css';
 
 const BASE = '/purchase';
-const rupees = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 /** "200MM" -> "200"; the unit is set separately, smaller. */
 const bore = (size: string) => size.replace(/MM$/i, '');
 /** "PN-16" -> "PN 16"; class ratings pass through. */

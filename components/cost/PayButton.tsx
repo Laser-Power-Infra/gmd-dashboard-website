@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { startPayment } from '@/app/cost/actions';
+import { rupees } from '@/app/purchase/catalog';
 import { loadCheckout, openRazorpayCheckout } from '@/lib/razorpayCheckout';
 
 /** "Pay ₹X" on the customer's own QUOTED cost request. */
@@ -46,7 +47,7 @@ export default function PayButton({
         'h-9 rounded-lg bg-[#7b3e41] px-4 text-sm font-semibold text-white transition-transform duration-100 hover:bg-[#8a4f50] active:scale-[0.97] disabled:opacity-60 motion-reduce:active:scale-100'
       }
     >
-      {pending ? 'Opening' : `Pay ₹${(amountPaise / 100).toLocaleString('en-IN')}`}
+      {pending ? 'Opening' : `Pay ${rupees(amountPaise / 100)}`}
     </button>
   );
 }

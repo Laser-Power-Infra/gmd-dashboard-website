@@ -122,6 +122,47 @@ export function parseItemSpecs(itemName: string): ParsedSpecs {
   return { size, sizeMm, pressure, moc, title: title || name, specs };
 }
 
+const INR = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Every customer-facing price: Indian grouping, always two decimals ("₹1,650.00"). Display only. */
+export const rupees = (n: number) => `₹${INR.format(n)}`;
+
+/**
+ * Minimum VA% (MFG% + profit%) for an item, by product line - the director's
+ * list of 28-Nov-2026. null = no rule was given for this kind of item.
+ * shortcut: a valve listed with its gear/actuator is one cost here, so the whole
+ * item takes the valve VA%; split it if costs ever arrive per portion.
+ */
+export function vaRule(itemName: string): { pct: number; rule: string } | null {
+  const upper = itemName.toUpperCase();
+  const type = itemType(upper);
+  const dn = parseItemSpecs(itemName).sizeMm;
+  const metalSeated = /METAL TO METAL/.test(upper);
+  // Size unknown -> the higher band, so the price is never under the minimum.
+  const over = (limit: number) => dn == null || dn > limit;
+
+  if (type === 'ACTUATOR' || type === 'GEAR BOX') return { pct: 5, rule: 'Actuator / gearbox 5%' };
+  if (type === 'SLUICE VALVE')
+    return metalSeated ? { pct: 30, rule: 'Metal-seated sluice 30%' } : { pct: 15, rule: 'Sluice valve 15%' };
+  if (type === 'CHECK VALVE') return metalSeated ? { pct: 30, rule: 'Metal-seated check 30%' } : null;
+  if (type === 'BUTTERFLY VALVE')
+    return over(450) ? { pct: 35, rule: 'Butterfly above DN450 35%' } : { pct: 20, rule: 'Butterfly up to DN450 20%' };
+  if (type === 'TPAV') return { pct: 35, rule: 'TPAV 35%' };
+  if (type === 'DPCV') return over(600) ? { pct: 35, rule: 'DPCV above DN600 35%' } : { pct: 20, rule: 'DPCV up to DN600 20%' };
+  if (type.startsWith('PLUG VALVE')) return { pct: 100, rule: 'Plug valve 100%' };
+  if (type.startsWith('EXPANSION BELLOW') && dn != null && dn > 1000) return { pct: 45, rule: 'Bellows above DN1000 45%' };
+  return null;
+}
+
+/**
+ * Selling price (rupees) = product cost + VA%. PurchaseItemPrice.price holds the
+ * COST pushed from gmd-quotation; every price a buyer sees or pays goes through
+ * here. An item with no VA rule stays at cost, as it was before the rule existed.
+ */
+export function sellingPrice(cost: number, itemName: string): number {
+  const pct = vaRule(itemName)?.pct ?? 0;
+  return Math.round(cost * (100 + pct)) / 100;
+}
+
 /** Listing key. Code alone is not unique, so the cleaned name joins it. */
 export function stockKey(itemCode: string, cleanedName: string): string {
   return `${itemCode}|${cleanedName.toUpperCase()}`;
@@ -133,7 +174,7 @@ export interface CatalogRow {
   itemName: string;
   imageUrl: string | null;
   metadata: unknown;
-  /** Prisma Decimal (rupees) or number; omitted = no price shown. */
+  /** COST as a Prisma Decimal (rupees) or number; omitted = no price shown. */
   price?: { toString(): string } | number | null;
 }
 
@@ -147,7 +188,7 @@ export function filterableSpecs(itemName: string) {
 export function toStockItem(row: CatalogRow): StockItem {
   const meta = (row.metadata ?? {}) as { category?: string; unit?: string; rowCount?: number };
   const parsed = parseItemSpecs(row.itemName);
-  const unitPrice = row.price == null ? null : Number(row.price.toString());
+  const unitPrice = row.price == null ? null : sellingPrice(Number(row.price.toString()), row.itemName);
   return {
     key: stockKey(row.itemCode, row.itemName),
     itemCode: row.itemCode,
@@ -163,7 +204,7 @@ export function toStockItem(row: CatalogRow): StockItem {
     title: parsed.title,
     specs: parsed.specs,
     image: row.imageUrl,
-    price: unitPrice == null ? null : `₹${unitPrice.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`,
+    price: unitPrice == null ? null : rupees(unitPrice),
     unitPrice,
   };
 }

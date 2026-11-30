@@ -18,11 +18,56 @@ import {
   parseCatalogParams,
   toggle,
   parseItemSpecs,
+  sellingPrice,
   toStockItem,
+  vaRule,
 } from '../app/purchase/catalog.ts';
 import { canPayOnline } from '../lib/paymentLimit.ts';
 import { purchaseLinesSchema } from '../lib/schemas/cost.ts';
-import { normalizeCode, planPriceUpdates } from '../app/purchase/priceSnapshot.ts';
+import { normalizeCode, planPriceUpdates, sheetCosts, withSheetCosts } from '../app/purchase/priceSnapshot.ts';
+
+/* Cost from CONSOLIDATED_VALVES: currency, New Global less 15%, no increases, latest quote wins. */
+{
+  // Columns: H(7) rate, O(14) rate basis, P(15) supplier, R(17) offer date, U(20) RM codes.
+  const sheetRow = (rate, basis, supplier, date, codes) => {
+    const r = Array(21).fill('');
+    Object.assign(r, { 7: rate, 14: basis, 15: supplier, 17: date, 20: codes });
+    return r;
+  };
+  const USD = 'Tina (China) latest rate, USD/pc, mostly CIF Kolkata';
+  const INR = 'Supplier price list, INR, before 5% discount';
+  const costs = sheetCosts(
+    [
+      sheetRow('RATE', 'Rate Basis', 'supplier name', 'offer date', 'RM CODE'), // header row is ignored
+      sheetRow('10', USD, 'Tianjin Tangfa', '19-Jun-2025', 'aaa1, AAA2'), // 10 x 90 x 1.0825
+      sheetRow('$7.00', '', '', '', 'BBB1'), // "$" alone marks USD; undated
+      sheetRow('43000', INR, 'New Global Engineering Concern, Howrah', '01-Apr-2022', 'CCC1'), // less 15%
+      sheetRow('47,240', INR, 'New Global Engineering Concern, Howrah', '01-Apr-2022', 'CCC1'), // same date -> higher
+      sheetRow('21.59', `${USD}; old rates: $21.16 (05-Jul-2025), $21.59 (28-Mar-2025)`, 'Tianjin Tangfa', '06-Jul-2025', 'DDD1'), // increase refused
+      sheetRow('10.39', `${USD}; old rates: $10.71 (13-Feb-2025)`, 'Tianjin Tangfa', '31-Jul-2026', 'EEE1'), // decrease accepted
+      sheetRow('500', INR, 'Old Supplier', '01-Jan-2024', 'FFF1'),
+      sheetRow('400', INR, 'New Supplier', '01-Jan-2025', 'FFF1'), // latest quote wins, even if lower
+      sheetRow('999', INR, 'Undated', '', 'FFF1'), // undated never beats dated
+      sheetRow('123', 'no currency stated', 'X', '01-Jan-2025', 'GGG1'), // currency unknown -> skipped
+      sheetRow('55', INR, 'X', '01-Jan-2025', ''), // no RM code -> skipped
+    ],
+    90
+  );
+  assert.deepEqual(Object.fromEntries(costs), {
+    AAA1: 974.25,
+    AAA2: 974.25,
+    BBB1: 681.98,
+    CCC1: 40154,
+    DDD1: 2061.51,
+    EEE1: 1012.25,
+    FFF1: 400,
+  });
+  assert.deepEqual(
+    withSheetCosts([{ erpItemCode: ' aaa1 ', cost: 5 }, { erpItemCode: 'ZZZ9', cost: 7 }], new Map([['AAA1', 974.25]])),
+    [{ erpItemCode: 'ZZZ9', cost: 7 }, { erpItemCode: 'AAA1', cost: 974.25 }],
+    'sheet cost replaces the pushed cost; other codes keep theirs'
+  );
+}
 
 /* ── Price push from gmd-quotation (RawMaterial.cost by erpItemCode) ── */
 assert.equal(normalizeCode('  rsd120013 '), 'RSD120013');
@@ -112,10 +157,29 @@ assert.equal(card.key, `RBD1|${BFV}`);
 /* Price label: rupees, Indian digit grouping, formatted once on the server. */
 const row = { itemCode: 'X1', itemName: BFV, imageUrl: null, metadata: {} };
 assert.equal(card.price, null, 'no price column -> no label');
-assert.equal(toStockItem({ ...row, price: 1 }).price, '₹1');
-assert.equal(toStockItem({ ...row, price: 1250000.5 }).price, '₹12,50,000.5');
-assert.equal(toStockItem({ ...row, price: { toString: () => '99.99' } }).price, '₹99.99'); // Prisma Decimal
-assert.equal(toStockItem({ ...row, price: { toString: () => '99.99' } }).unitPrice, 99.99);
+// The stored figure is COST; the card shows cost + VA% (this 200 mm butterfly: 20%).
+assert.equal(toStockItem({ ...row, price: 1 }).price, '₹1.20');
+assert.equal(toStockItem({ ...row, price: 1250000.5 }).price, '₹15,00,000.60');
+assert.equal(toStockItem({ ...row, price: { toString: () => '99.99' } }).price, '₹119.99'); // Prisma Decimal
+assert.equal(toStockItem({ ...row, price: { toString: () => '99.99' } }).unitPrice, 119.99);
+
+/* Minimum VA% by product line. */
+const va = (n) => vaRule(n)?.pct ?? null;
+assert.equal(va('SLUICE VALVE 80MM PN-16 METAL TO RUBBER DUCTILE IRON NON-RISING'), 15);
+assert.equal(va('SLUICE VALVE 80MM PN-16 METAL TO METAL CAST IRON RISING'), 30);
+assert.equal(va('CHECK VALVE 80MM PN-16 METAL TO METAL DUCTILE IRON SWING TYPE'), 30);
+assert.equal(va('BUTTERFLY VALVE 450MM PN-16 GEAR OP DUCTILE IRON FLANGE TYPE'), 20);
+assert.equal(va('BUTTERFLY VALVE 500MM PN-16 GEAR OP DUCTILE IRON FLANGE TYPE'), 35);
+assert.equal(va('TPAV 250MM BODY DUCTILE IRON STD'), 35);
+assert.equal(va('DPCV 600MM PN-16 METAL TO RUBBER DUCTILE IRON FLANGE TYPE'), 20);
+assert.equal(va('DPCV 700MM PN-16 METAL TO RUBBER DUCTILE IRON FLANGE TYPE'), 35);
+assert.equal(va('ACTUATOR K300/RPM48 ACTUATOR WD1612Z00'), 5);
+assert.equal(va('GEAR BOX 6000 NM WORM GEAR BOX DUCTILE IRON STD'), 5);
+assert.equal(va('PLUG VALVE 100MM PN-16 DUCTILE IRON'), 100);
+assert.equal(va('SPARE 20MM BOLT STAINLESS STEEL'), null, 'no rule given -> stays at cost');
+assert.equal(sellingPrice(1700, 'SLUICE VALVE 80MM PN-16 METAL TO RUBBER DUCTILE IRON NON-RISING'), 1955);
+assert.equal(sellingPrice(250, 'SPARE 20MM BOLT STAINLESS STEEL'), 250);
+for (const c of [0.01, 1335.21, 4430.9, 999999.99]) assert.ok(sellingPrice(c, BFV) >= c, 'VA is never negative');
 assert.equal(card.unitPrice, null);
 
 /* Buy Now vs Request Quote: online only strictly below 20 lakh, never for 0 or unknown. */

@@ -250,7 +250,7 @@ export default function Header({
                   className={currentPage === 'cost' ? 'active-nav-link' : ''}
                   onClick={handleLinkClick}
                 >
-                  Cost
+                  Offer
                 </Link>
               </li>
             </ul>
@@ -307,7 +307,7 @@ export default function Header({
               <Link href="/engineering-data" onClick={handleLinkClick}>Engineering Data</Link>
             </li>
             <li><Link href="/#footer" onClick={handleLinkClick}>Contact</Link></li>
-            <li><Link href="/cost" onClick={handleLinkClick}>Cost</Link></li>
+            <li><Link href="/cost" onClick={handleLinkClick}>Offer</Link></li>
             {mobileAdminSlot}
           </ul>
         </nav>

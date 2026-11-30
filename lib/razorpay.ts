@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { rupees } from '@/app/purchase/catalog';
 import { prisma } from '@/lib/prisma';
 import { sendEnquiry } from '@/lib/notify';
 import { costItemLines } from '@/lib/schemas/cost';
@@ -19,7 +20,7 @@ const ENDPOINT = 'https://api.razorpay.com/v1/orders';
 export { ONLINE_PAYMENT_LIMIT_PAISE, canPayOnline } from '@/lib/paymentLimit';
 
 export function formatRupees(paise: number): string {
-  return `₹${(paise / 100).toLocaleString('en-IN')}`;
+  return rupees(paise / 100);
 }
 
 export function missingRazorpayConfig(): string[] {

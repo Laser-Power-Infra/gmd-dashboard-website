@@ -1,4 +1,4 @@
-import { displayName } from '@/app/purchase/catalog';
+import { displayName, rupees } from '@/app/purchase/catalog';
 import PayButton from '@/components/cost/PayButton';
 import { canPayOnline, formatRupees } from '@/lib/razorpay';
 import type { CostItem, PurchaseLine } from '@/lib/schemas/cost';
@@ -15,7 +15,6 @@ export type OrderRow = {
 
 const day = (d: Date) => new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
 const dayShort = (d: Date) => new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(d);
-const rupees = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 const isPurchaseLine = (i: unknown): i is PurchaseLine => typeof i === 'object' && i !== null && 'itemCode' in i;
 const isCostItem = (i: unknown): i is CostItem => typeof i === 'object' && i !== null && 'valveType' in i;

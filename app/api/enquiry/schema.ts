@@ -52,6 +52,28 @@ export const valveEnquirySchema = z.object({
   operation: z.string().trim().max(80).optional().default(''),
 });
 
-export const enquirySchema = z.discriminatedUnion('kind', [quoteEnquirySchema, valveEnquirySchema]);
+/** The /performance-review form. `message` is the review text; `phone` is the contact number. */
+export const reviewEnquirySchema = z
+  .object({
+    kind: z.literal('review'),
+    ...contact,
+    company: z.string().trim().min(1, 'Company is required').max(150),
+    message: z.string().trim().min(1, 'Review is required').max(2000),
+    designation: z.string().trim().max(100).optional().default(''),
+    rating: z.coerce.number().int().min(1).max(5),
+    // Listed projects are checked against lib/supplyProjects.ts in the route handler.
+    projects: z.array(z.string().trim().min(1).max(200)).max(50).optional().default([]),
+    otherProject: z.string().trim().max(200).optional().default(''),
+  })
+  .refine((d) => d.projects.length > 0 || d.otherProject !== '', {
+    path: ['projects'],
+    message: 'Select at least one project, or choose Other and name it',
+  });
+
+export const enquirySchema = z.discriminatedUnion('kind', [
+  quoteEnquirySchema,
+  valveEnquirySchema,
+  reviewEnquirySchema,
+]);
 
 export type EnquiryInput = z.infer<typeof enquirySchema>;

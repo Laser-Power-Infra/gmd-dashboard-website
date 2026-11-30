@@ -3,15 +3,17 @@ import { z } from 'zod';
 import { otherProducts } from '@/data/otherProducts';
 import { valvesData } from '@/data/valves';
 import { recordEnquiry } from '@/lib/enquiryStore';
+import { getSupplyProjectOptions } from '@/lib/supplyProjects';
 
 import { enquirySchema, type EnquiryInput } from './schema';
 
 /**
  * POST /api/enquiry
  *
- * Two enquiry shapes, discriminated by `kind`:
+ * Three enquiry shapes, discriminated by `kind`:
  *   - "quote"  the site-wide Get a Quote modal
  *   - "valve"  the inquiry form on a valve detail page
+ *   - "review" the /performance-review form
  *
  * Contact fields are validated with zod; the product is re-resolved from
  * data/valves.ts and data/otherProducts.ts by id, and the pressure/operation
@@ -78,6 +80,33 @@ export async function POST(request: Request) {
   if (data.kind === 'quote') {
     subject = `Quote request: ${data.valveType} x${data.quantity} - ${data.name}`;
     text = quoteBody(data);
+  } else if (data.kind === 'review') {
+    // Same rule as products: a listed project must be one the server offers.
+    const known = await getSupplyProjectOptions();
+    if (data.projects.some((p) => !known.includes(p))) {
+      return Response.json({ ok: false, errors: { projects: ['Unknown project. Use Other to name it.'] } }, { status: 400 });
+    }
+    const projects = [...new Set(data.projects), ...(data.otherProject ? [`Other: ${data.otherProject}`] : [])];
+
+    subject = `Performance review: ${data.rating}/5 - ${data.name}, ${data.company}`;
+    text = [
+      'New performance review from the website.',
+      '',
+      `Name:        ${data.name}`,
+      `Designation: ${data.designation || '-'}`,
+      `Company:     ${data.company}`,
+      `Email:       ${data.email}`,
+      `Contact no:  ${data.phone}`,
+      `Rating:      ${data.rating} / 5`,
+      '',
+      'Projects against which supply was maintained:',
+      ...projects.map((p) => `  - ${p}`),
+      '',
+      'Review:',
+      data.message,
+      '',
+      `Received: ${new Date().toISOString()}`,
+    ].join('\n');
   } else {
     const valve = resolveValve(data.valveId);
     if (!valve) {

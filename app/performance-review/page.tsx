@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import PerformanceReviewPage from '@/components/pages/PerformanceReviewPage';
+import { getSupplyProjectOptions } from '@/lib/supplyProjects';
 
 export const metadata: Metadata = {
   title: 'Valve Performance Review',
@@ -9,6 +10,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function Page() {
-  return <PerformanceReviewPage />;
+export default async function Page() {
+  return <PerformanceReviewPage projectOptions={await getSupplyProjectOptions()} />;
 }
