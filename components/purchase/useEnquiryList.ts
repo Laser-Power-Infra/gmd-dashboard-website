@@ -50,7 +50,8 @@ export const qtyError = (value: string) => {
 
 export type ListStep = 'list' | 'quote' | 'sent' | 'paid';
 
-export function useEnquiryList() {
+/** `onNeedsOtp` runs when Buy Now is refused because the session has no verified mobile (or has ended). */
+export function useEnquiryList(onNeedsOtp: () => void) {
   const [items, setItems] = useState<ListItem[]>([]);
   const [step, setStep] = useState<ListStep>('list');
   const [notes, setNotes] = useState('');
@@ -140,7 +141,11 @@ export function useEnquiryList() {
     try {
       const payload = lines();
       const [order] = await Promise.all([startPurchase(payload), loadCheckout()]);
-      if (!order.ok) throw new Error(order.message);
+      if (!order.ok) {
+        // The list stays as it is; the buyer verifies again and presses Buy.
+        if (order.needsOtp) onNeedsOtp();
+        throw new Error(order.message);
+      }
       const result = await openRazorpayCheckout(order, `Purchase of ${payload.length} item${payload.length === 1 ? '' : 's'}`);
       if (result.status === 'paid') {
         setItems([]);

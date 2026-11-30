@@ -23,8 +23,11 @@ export function countCatalog(f: Omit<CatalogFilters, 'page'>) {
   return prisma.purchaseItemPrice.count({ where: where(f) });
 }
 
-/** One page of matching items, the page clamped to the last one. */
-export async function getCatalogPage(f: CatalogFilters, pageSize: number) {
+/**
+ * One page of matching items, the page clamped to the last one.
+ * `withPrices` is true only for a mobile-verified session.
+ */
+export async function getCatalogPage(f: CatalogFilters, pageSize: number, withPrices: boolean) {
   const total = await countCatalog(f);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(f.page, pageCount);
@@ -35,8 +38,8 @@ export async function getCatalogPage(f: CatalogFilters, pageSize: number) {
     skip: (page - 1) * pageSize,
     take: pageSize,
   });
-  // Paused: the price is dropped here, on the server, so it never reaches the browser.
-  const items = rows.map((r) => toStockItem(ORDERING_PAUSED ? { ...r, price: null } : r));
+  // Paused or not verified: the price is dropped here, on the server, so it never reaches the browser.
+  const items = rows.map((r) => toStockItem(ORDERING_PAUSED || !withPrices ? { ...r, price: null } : r));
   return { items, total, page, pageCount };
 }
 
@@ -69,8 +72,9 @@ export type StockLineInput = { itemCode: string; itemName: string; quantity: num
  * Re-resolves submitted list lines against PurchaseItemPrice (only those rows,
  * max 50). Name, category, unit, stock figure and unit price come from the
  * database, never from the browser. `unknown` lists codes with no match.
+ * `withPrices` is true only for a mobile-verified session.
  */
-export async function resolveStockLines(input: StockLineInput[]) {
+export async function resolveStockLines(input: StockLineInput[], withPrices: boolean) {
   const rows = await prisma.purchaseItemPrice.findMany({
     where: {
       OR: input.map((l) => ({
@@ -100,7 +104,8 @@ export async function resolveStockLines(input: StockLineInput[]) {
       quantity: line.quantity,
       remarks: line.remarks,
       /** Rupees from the DB; the Buy Now total is built from this, never from the browser. */
-      unitPrice: ORDERING_PAUSED || row.price == null ? null : Number(row.price),
+      unitPrice:
+        ORDERING_PAUSED || !withPrices || row.price == null ? null : sellingPrice(Number(row.price), row.itemName),
     });
   }
   return { lines, unknown };

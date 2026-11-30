@@ -13,7 +13,10 @@ datasource db {
 model User {
   id            String    @id @default(cuid())
   name          String?
-  email         String    @unique
+  /// null for an account created by mobile OTP that has not added an email
+  email         String?   @unique
+  /// OTP-verified mobile number: the login ID of a mobile account
+  mobile        String?   @unique
   emailVerified DateTime?
   image         String?
   passwordHash  String?
@@ -70,6 +73,27 @@ model VerificationToken {
 
   @@unique([identifier, token])
   @@map("verification_tokens")
+}
+
+/// One row per OTP sent (lib/otp.ts). It is the pending code, the rate-limit
+/// counter (sends per mobile / device / IP) and, where verifiedAt is set, the
+/// lead list: who verified which number, when, from which device.
+model OtpChallenge {
+  id         String    @id @default(cuid())
+  mobile     String
+  codeHash   String
+  attempts   Int       @default(0)
+  ip         String
+  deviceId   String
+  userAgent  String
+  expiresAt  DateTime
+  verifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([mobile, createdAt])
+  @@index([ip, createdAt])
+  @@index([deviceId, createdAt])
+  @@map("otp_challenges")
 }
 
 // ─────────────────────────────────────────────────────────────

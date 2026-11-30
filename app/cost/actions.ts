@@ -101,7 +101,7 @@ export async function submitCostRequest(
  * the row's quotedAmount; one Razorpay order per request, reused on retry.
  */
 export async function startPayment(costRequestId: string): Promise<
-  | { ok: true; orderId: string; amount: number; keyId: string; prefill: { name: string; email: string } }
+  | { ok: true; orderId: string; amount: number; keyId: string; prefill: { name: string; email: string; contact?: string } }
   | { ok: false; message: string }
 > {
   const user = await getCurrentUser();
@@ -126,7 +126,13 @@ export async function startPayment(costRequestId: string): Promise<
     await prisma.costRequest.update({ where: { id: row.id }, data: { razorpayOrderId: orderId } });
   }
 
-  return { ok: true, orderId, amount: row.quotedAmount, keyId, prefill: { name: row.name, email: row.email } };
+  return {
+    ok: true,
+    orderId,
+    amount: row.quotedAmount,
+    keyId,
+    prefill: { name: row.name, email: row.email, ...(user.mobile ? { contact: user.mobile } : {}) },
+  };
 }
 
 const confirmSchema = z.object({

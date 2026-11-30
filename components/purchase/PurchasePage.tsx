@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import Link from 'next/link';
+import { getSession } from 'next-auth/react';
+import MobileOtpForm from '@/components/auth/MobileOtpForm';
 import SignOutButton from '@/components/auth/SignOutButton';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { SESSION_MAX_AGE } from '@/lib/auth/schemas';
 import { useRouter } from 'next/navigation';
 
 import {
@@ -40,6 +44,8 @@ interface Props {
   filters: CatalogFilters;
   pageCount: number;
   isSignedIn: boolean;
+  /** The session verified a mobile number by OTP; only then did the server send prices. */
+  isVerified: boolean;
 }
 
 /** Simple gate-valve outline for items without a photo. */
@@ -65,10 +71,44 @@ export default function PurchasePage({
   filters,
   pageCount,
   isSignedIn,
+  isVerified,
 }: Props) {
   const router = useRouter();
-  const list = useEnquiryList();
   const [open, setOpen] = useState<null | 'list' | 'filters'>(null);
+  const [otpOpen, setOtpOpen] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const askOtp = () => {
+    setOpen(null);
+    setOtpOpen(true);
+  };
+  const list = useEnquiryList(() => {
+    setExpired(isVerified);
+    askOtp();
+  });
+
+  // The session ends 1 hour after the last request. `items` is new on every
+  // server render, so this re-arms on each navigation; when it fires, the server
+  // is asked, because another tab may have kept the session alive.
+  useEffect(() => {
+    if (!isVerified) return;
+    let timer: number;
+    const arm = () => {
+      timer = window.setTimeout(async () => {
+        if (await getSession()) arm();
+        else setExpired(true);
+      }, SESSION_MAX_AGE * 1000 + 2000);
+    };
+    arm();
+    return () => window.clearTimeout(timer);
+  }, [isVerified, items]);
+
+  /** Why prices are hidden, or null when they are shown. Paused: there are no prices to unlock. */
+  const locked =
+    ORDERING_PAUSED || (isVerified && !expired)
+      ? null
+      : expired
+        ? 'Session expired, verify mobile number to see price'
+        : 'Verify mobile number to see price';
   const sheetRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
 
@@ -250,7 +290,7 @@ export default function PurchasePage({
             ) : (
               <ul className={s.grid}>
                 {items.map((item) => (
-                  <Card key={item.key} item={item} inList={list.find(item.key)} list={list} />
+                  <Card key={item.key} item={item} inList={list.find(item.key)} list={list} locked={locked} onVerify={askOtp} />
                 ))}
               </ul>
             )}
@@ -285,7 +325,7 @@ export default function PurchasePage({
         <div className={s.bar}>
           <span>
             {count} {count === 1 ? 'item' : 'items'}
-            {listTotal && <strong> {listTotal}</strong>}
+            {listTotal && !locked && <strong> {listTotal}</strong>}
           </span>
           <button type="button" className={s.primarySmall} onClick={() => setOpen('list')}>
             View list
@@ -305,8 +345,25 @@ export default function PurchasePage({
         tabIndex={-1}
       >
         {/* Paused: a list saved in this browser earlier still holds old prices, so it is not rendered. */}
-        {!ORDERING_PAUSED && <ListPanel list={list} isSignedIn={isSignedIn} onClose={() => setOpen(null)} />}
+        {!ORDERING_PAUSED && (
+          <ListPanel list={list} isSignedIn={isSignedIn} locked={locked} onVerify={askOtp} onClose={() => setOpen(null)} />
+        )}
       </div>
+      <Dialog open={otpOpen} onOpenChange={setOtpOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Verify your mobile number</DialogTitle>
+            <DialogDescription>Prices are shown once you verify your mobile number with an OTP.</DialogDescription>
+          </DialogHeader>
+          <MobileOtpForm
+            onVerified={() => {
+              setOtpOpen(false);
+              setExpired(false);
+              router.refresh(); // the server now sends this page with prices
+            }}
+          />
+        </DialogContent>
+      </Dialog>
       <div
         ref={open === 'filters' ? sheetRef : undefined}
         className={s.filterSheet}
@@ -515,10 +572,15 @@ function Card({
   item,
   inList,
   list,
+  locked,
+  onVerify,
 }: {
   item: StockItem;
   inList?: ListItem;
   list: ReturnType<typeof useEnquiryList>;
+  /** Message shown in place of the price while the session is not verified. */
+  locked: string | null;
+  onVerify: () => void;
 }) {
   const name = displayName(item.title);
   const category = item.category && item.category !== 'TRADING VALVES' ? displayName(item.category) : null;
@@ -549,10 +611,20 @@ function Card({
 
         <div className={s.cardFoot}>
           <p className={s.price}>
-            {item.price ?? <span className={s.onRequest}>Price on request</span>}
-            {item.price && <span className={s.per}>per {item.unit.toLowerCase() === 'no' ? 'piece' : item.unit.toLowerCase()}</span>}
+            {locked ? (
+              <span className={s.onRequest}>{locked}</span>
+            ) : (
+              (item.price ?? <span className={s.onRequest}>Price on request</span>)
+            )}
+            {!locked && item.price && (
+              <span className={s.per}>per {item.unit.toLowerCase() === 'no' ? 'piece' : item.unit.toLowerCase()}</span>
+            )}
           </p>
-          {ORDERING_PAUSED ? (
+          {locked ? (
+            <button type="button" className={s.add} onClick={onVerify}>
+              Verify mobile number
+            </button>
+          ) : ORDERING_PAUSED ? (
             <button type="button" className={s.add} disabled>
               Ordering paused
             </button>
@@ -615,14 +687,27 @@ function Stepper({ item, list, label }: { item: ListItem; list: ReturnType<typeo
 function ListPanel({
   list,
   isSignedIn,
+  locked,
+  onVerify,
   onClose,
 }: {
   list: ReturnType<typeof useEnquiryList>;
   isSignedIn: boolean;
+  /** Not verified (or the session ended): the list is kept, but prices and Buy are hidden until the OTP is done. */
+  locked: string | null;
+  onVerify: () => void;
   onClose: () => void;
 }) {
   const { items, step } = list;
-  const total = list.totalPaise != null ? rupees(list.totalPaise / 100) : null;
+  const total = !locked && list.totalPaise != null ? rupees(list.totalPaise / 100) : null;
+  const verify = (
+    <>
+      <p className={s.rule}>{locked}</p>
+      <button type="button" className={s.primary} onClick={onVerify}>
+        Verify mobile number
+      </button>
+    </>
+  );
 
   const head = (title: string, back?: () => void): ReactNode => (
     <div className={s.panelHead}>
@@ -732,7 +817,9 @@ function ListPanel({
               {list.error}
             </p>
           )}
-          {isSignedIn ? (
+          {locked ? (
+            verify
+          ) : isSignedIn ? (
             <button
               type="button"
               className={s.primary}
@@ -771,9 +858,11 @@ function ListPanel({
               </button>
               <Stepper item={i} list={list} label={name} />
               <span className={s.linePrice}>
-                {i.unitPrice != null && qtyError(i.quantity) === null
-                  ? rupees(i.unitPrice * Number(i.quantity))
-                  : 'On request'}
+                {locked
+                  ? ''
+                  : i.unitPrice != null && qtyError(i.quantity) === null
+                    ? rupees(i.unitPrice * Number(i.quantity))
+                    : 'On request'}
               </span>
             </li>
           );
@@ -787,19 +876,23 @@ function ListPanel({
             <strong>{total}</strong>
           </p>
         )}
-        <p className={s.rule}>
-          {list.buyable
-            ? 'Under ₹20 lakh, so you can pay online now.'
-            : total
-              ? 'Orders of ₹20 lakh and above are quoted by our sales team.'
-              : 'Some items are priced on request, so we will quote this list.'}
-        </p>
+        {!locked && (
+          <p className={s.rule}>
+            {list.buyable
+              ? 'Under ₹20 lakh, so you can pay online now.'
+              : total
+                ? 'Orders of ₹20 lakh and above are quoted by our sales team.'
+                : 'Some items are priced on request, so we will quote this list.'}
+          </p>
+        )}
         {list.error && (
           <p className={s.formError} role="alert">
             {list.error}
           </p>
         )}
-        {list.buyable ? (
+        {locked ? (
+          verify
+        ) : list.buyable ? (
           <>
             {isSignedIn ? (
               <button

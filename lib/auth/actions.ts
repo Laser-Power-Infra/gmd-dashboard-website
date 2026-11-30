@@ -5,11 +5,59 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { hashPassword } from '@/lib/auth/password';
 import { getCurrentUser } from '@/lib/auth/session';
+import { randomInt, randomUUID } from 'node:crypto';
+import { cookies, headers } from 'next/headers';
 import {
+  MOBILE_RE,
   registerSchema,
   roleUpdateSchema,
   type AuthFormState,
 } from '@/lib/auth/schemas';
+import { OTP_SEND_LIMIT, OTP_TTL_MS, OTP_WINDOW_MS, hashOtp, sendOtp } from '@/lib/otp';
+
+// ---------------------------------------------------------------------------
+// MOBILE OTP - step 1: send the code. Step 2 is signIn('otp') (lib/auth/options.ts).
+// ---------------------------------------------------------------------------
+
+export async function requestOtp(input: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
+  const mobile = typeof input === 'string' ? input.trim() : '';
+  if (!MOBILE_RE.test(mobile)) return { ok: false, message: 'Enter a valid 10-digit mobile number.' };
+
+  const [head, jar] = await Promise.all([headers(), cookies()]);
+  const ip = head.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown';
+  let deviceId = jar.get('gmd_device')?.value;
+  if (!deviceId) {
+    deviceId = randomUUID();
+    jar.set('gmd_device', deviceId, { httpOnly: true, sameSite: 'lax', secure: true, path: '/', maxAge: 365 * 24 * 60 * 60 });
+  }
+
+  // Every send is a row, so the limits are counts over the last 10 minutes.
+  const createdAt = { gte: new Date(Date.now() - OTP_WINDOW_MS) };
+  const [byMobile, byDevice, byIp] = await Promise.all([
+    prisma.otpChallenge.count({ where: { mobile, createdAt } }),
+    prisma.otpChallenge.count({ where: { deviceId, createdAt } }),
+    prisma.otpChallenge.count({ where: { ip, createdAt } }),
+  ]);
+  if (byMobile >= OTP_SEND_LIMIT.mobile || byDevice >= OTP_SEND_LIMIT.device || byIp >= OTP_SEND_LIMIT.ip) {
+    return { ok: false, message: 'Too many OTP requests. Please try again in 10 minutes.' };
+  }
+
+  const code = String(randomInt(1_000_000)).padStart(6, '0');
+  await prisma.otpChallenge.create({
+    data: {
+      mobile,
+      codeHash: hashOtp(mobile, code),
+      ip,
+      deviceId,
+      userAgent: (head.get('user-agent') ?? '').slice(0, 300),
+      expiresAt: new Date(Date.now() + OTP_TTL_MS),
+    },
+  });
+  if (!(await sendOtp(mobile, code))) {
+    return { ok: false, message: 'We could not send the OTP just now. Please try again.' };
+  }
+  return { ok: true };
+}
 
 /**
  * Server actions for authentication.

@@ -32,11 +32,13 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
  */
 export default async function Page({ searchParams }: Props) {
   const filters = parseCatalogParams(await searchParams);
-  const [{ items, total, page, pageCount }, { catalogSize, ...options }, showcase, user] = await Promise.all([
-    getCatalogPage(filters, PAGE_SIZE),
+  const user = await getCurrentUser();
+  // Prices leave the server only for a session that verified a mobile number by OTP.
+  const isVerified = !!user?.mobile;
+  const [{ items, total, page, pageCount }, { catalogSize, ...options }, showcase] = await Promise.all([
+    getCatalogPage(filters, PAGE_SIZE, isVerified),
     getCatalogOptions(),
     getTypeShowcase(),
-    getCurrentUser(),
   ]);
 
   return (
@@ -49,6 +51,7 @@ export default async function Page({ searchParams }: Props) {
       filters={{ ...filters, page }}
       pageCount={pageCount}
       isSignedIn={!!user}
+      isVerified={isVerified}
     />
   );
 }

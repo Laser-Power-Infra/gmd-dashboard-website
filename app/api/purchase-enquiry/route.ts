@@ -46,7 +46,8 @@ export async function POST(request: Request) {
   }
 
   // Never trust the client's description, stock figure or price - look each line up.
-  const { lines, unknown } = await resolveStockLines(parsed.data.items);
+  // The saved lines are shown back on /cost, so they carry prices only for a mobile-verified session.
+  const { lines, unknown } = await resolveStockLines(parsed.data.items, !!session.mobile);
 
   if (unknown.length > 0) {
     return Response.json(
@@ -63,11 +64,11 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: 'Please sign in to submit a request.' }, { status: 401 });
   }
 
-  const name = user.name ?? user.email;
+  const name = user.name ?? user.email ?? session.mobile ?? '';
   const company = user.company ?? '';
   try {
     await prisma.costRequest.create({
-      data: { name, company, email: user.email, gst: user.gstNumber ?? '', items: lines, userId: session.id },
+      data: { name, company, email: user.email ?? '', gst: user.gstNumber ?? '', items: lines, userId: session.id },
     });
   } catch (err) {
     console.error('Failed to save purchase request:', err);
@@ -86,7 +87,7 @@ export async function POST(request: Request) {
       '',
       `Name:    ${name}`,
       `Company: ${company || '-'}`,
-      `Email:   ${user.email}`,
+      `Email:   ${user.email ?? '-'}`,
       `Phone:   ${user.contactNumber ?? '-'}`,
       `GSTIN:   ${user.gstNumber ?? '-'}`,
       '',

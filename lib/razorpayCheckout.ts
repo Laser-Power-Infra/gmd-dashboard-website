@@ -29,7 +29,8 @@ export type CheckoutOrder = {
   orderId: string;
   amount: number;
   keyId: string;
-  prefill: { name: string; email: string };
+  /** `contact` is the OTP-verified mobile number. */
+  prefill: { name: string; email: string; contact?: string };
 };
 
 /**

@@ -19,7 +19,11 @@ export const loginSchema = z.object({
 export type LoginInput = z.infer<typeof loginSchema>;
 
 /** Indian mobile number: 10 digits starting 6-9. */
-const CONTACT_RE = /^[6-9][0-9]{9}$/;
+export const MOBILE_RE = /^[6-9][0-9]{9}$/;
+const CONTACT_RE = MOBILE_RE;
+
+/** Sessions end after this much inactivity (seconds); proxy.ts renews it on every request. */
+export const SESSION_MAX_AGE = 60 * 60;
 
 /** GSTIN: 15 chars = 2-digit state + 5-letter PAN + 4-digit entity + 1 letter + 1 alnum + Z + 1 alnum. */
 const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
