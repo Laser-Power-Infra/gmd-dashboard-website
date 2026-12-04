@@ -41,9 +41,9 @@ export async function sendEnquiry(subject: string, body: string): Promise<Notify
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(token ? { 'x-api-key': token } : {}),
       },
-      body: JSON.stringify({ subject, text: body }),
+      body: JSON.stringify({ type: 'website_enquiry', subject, text: body }),
       signal: AbortSignal.timeout(10_000),
     });
   } catch (err) {
