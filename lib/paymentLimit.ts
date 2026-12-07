@@ -8,5 +8,6 @@
 export const ONLINE_PAYMENT_LIMIT_PAISE = 20_00_000 * 100;
 
 export function canPayOnline(amountPaise: number | null): amountPaise is number {
-  return amountPaise != null && amountPaise > 0 && amountPaise < ONLINE_PAYMENT_LIMIT_PAISE;
+  // Razorpay rejects orders under 100 paise.
+  return amountPaise != null && amountPaise >= 100 && amountPaise < ONLINE_PAYMENT_LIMIT_PAISE;
 }

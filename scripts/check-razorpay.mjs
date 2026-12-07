@@ -60,9 +60,7 @@ prisma.costRequest.findUnique = async () => ({
   id: 'r1', company: 'Co', name: 'Full Name', email: 'e@x.com', gst: '29ABCDE1234F1Z5', quotedAmount: 12345,
   items: [{ valveType: 'Butterfly Valve', size: 'DN 300', pressure: 'PN 16', material: 'CI', endConnection: 'Flanged', quantity: 4, remarks: '' }],
 });
-process.env.ENQUIRY_API_KEY = 'k';
-process.env.ENQUIRY_FROM = 'a@x.com';
-process.env.ENQUIRY_TO = 'b@x.com';
+process.env.ENQUIRY_WEBHOOK_URL = 'http://stub';
 let mail = null;
 globalThis.fetch = async (_url, init) => { emails += 1; mail = JSON.parse(init.body); return new Response('{"id":"x"}', { status: 200 }); };
 assert.equal(await markPaid('order_1', 'pay_1'), true);
@@ -76,6 +74,8 @@ for (const needle of ['Full Name', 'Co', 'e@x.com', '29ABCDE1234F1Z5', 'Butterfl
 assert.equal(canPayOnline(19_99_999 * 100), true);
 assert.equal(canPayOnline(20_00_000 * 100), false, '20 lakh exactly is offline');
 assert.equal(canPayOnline(0), false);
+assert.equal(canPayOnline(99), false, 'under Rs 1 Razorpay rejects the order');
+assert.equal(canPayOnline(100), true);
 assert.equal(canPayOnline(null), false);
 paidCount = 0;
 assert.equal(await markPaid('order_1', 'pay_1'), false);
