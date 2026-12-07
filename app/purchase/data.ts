@@ -1,8 +1,9 @@
 import 'server-only';
 
 import {
-  ORDERING_PAUSED,
   catalogWhere,
+  needsOtp,
+  priceShown,
   cleanItemName,
   sellingPrice, stockKey,
   toStockItem,
@@ -38,8 +39,10 @@ export async function getCatalogPage(f: CatalogFilters, pageSize: number, withPr
     skip: (page - 1) * pageSize,
     take: pageSize,
   });
-  // Paused or not verified: the price is dropped here, on the server, so it never reaches the browser.
-  const items = rows.map((r) => toStockItem(ORDERING_PAUSED || !withPrices ? { ...r, price: null } : r));
+  // Hidden or not verified: the price is dropped here, on the server, so it never reaches the browser.
+  const items = rows.map((r) =>
+    toStockItem(!priceShown(r.itemCode) || (needsOtp(r.itemCode) && !withPrices) ? { ...r, price: null } : r)
+  );
   return { items, total, page, pageCount };
 }
 
@@ -105,7 +108,9 @@ export async function resolveStockLines(input: StockLineInput[], withPrices: boo
       remarks: line.remarks,
       /** Rupees from the DB; the Buy Now total is built from this, never from the browser. */
       unitPrice:
-        ORDERING_PAUSED || !withPrices || row.price == null ? null : sellingPrice(Number(row.price), row.itemName),
+        !priceShown(row.itemCode) || (needsOtp(row.itemCode) && !withPrices) || row.price == null
+          ? null
+          : sellingPrice(Number(row.price), row.itemName),
     });
   }
   return { lines, unknown };

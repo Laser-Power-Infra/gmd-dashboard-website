@@ -19,6 +19,15 @@ export const SHOW_PRICES: boolean = false;
 /** The same switch, read the other way round by the code that hides prices. */
 export const ORDERING_PAUSED: boolean = !SHOW_PRICES;
 
+/** The ₹100 payment-test item (scripts/seed-test-valve.mjs): priced and buyable even while SHOW_PRICES = false. */
+export const PRICE_TEST_CODE = 'TEST-PAY-100';
+
+/** Whether this item's price may leave the server and the item be bought. */
+export const priceShown = (itemCode: string) => SHOW_PRICES || itemCode === PRICE_TEST_CODE;
+
+/** Whether seeing this item's price and buying it needs a mobile verified by OTP. The test item does not. */
+export const needsOtp = (itemCode: string) => itemCode !== PRICE_TEST_CODE;
+
 export interface StockItem {
   /** Unique listing key - item code alone is not unique (9 codes carry two different specs). */
   key: string;

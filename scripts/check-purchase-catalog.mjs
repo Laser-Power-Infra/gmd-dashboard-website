@@ -21,6 +21,10 @@ import {
   sellingPrice,
   toStockItem,
   vaRule,
+  PRICE_TEST_CODE,
+  SHOW_PRICES,
+  priceShown,
+  needsOtp,
 } from '../app/purchase/catalog.ts';
 import { canPayOnline } from '../lib/paymentLimit.ts';
 import { purchaseLinesSchema } from '../lib/schemas/cost.ts';
@@ -254,5 +258,11 @@ assert.deepEqual(catalogWhere(parseCatalogParams({ q: 'rsd12' })), {
     },
   ],
 });
+
+// Only the payment-test item escapes SHOW_PRICES = false.
+assert.equal(priceShown(PRICE_TEST_CODE), true, 'test item always priced');
+assert.equal(priceShown('RVBA00001'), SHOW_PRICES, 'real items follow SHOW_PRICES');
+assert.equal(needsOtp(PRICE_TEST_CODE), false, 'test item skips the OTP');
+assert.equal(needsOtp('RVBA00001'), true, 'real items still need the OTP');
 
 console.log('OK - all catalogue checks hold');

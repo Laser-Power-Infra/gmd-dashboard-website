@@ -14,6 +14,8 @@ import {
   FACETS,
   ORDERING_PAUSED,
   catalogQuery,
+  needsOtp,
+  priceShown,
   displayName,
   rupees,
   toggle,
@@ -102,9 +104,9 @@ export default function PurchasePage({
     return () => window.clearTimeout(timer);
   }, [isVerified, items]);
 
-  /** Why prices are hidden, or null when they are shown. Paused: there are no prices to unlock. */
+  /** Why prices are hidden, or null when they are shown. Paused items are handled per card. */
   const locked =
-    ORDERING_PAUSED || (isVerified && !expired)
+    isVerified && !expired
       ? null
       : expired
         ? 'Session expired, verify mobile number to see price'
@@ -170,6 +172,11 @@ export default function PurchasePage({
   ];
 
   const count = list.items.length;
+  // Paused: a list saved in this browser earlier still holds old prices, so the list opens only
+  // when every line may show its price (the payment-test item).
+  const listOpen = !ORDERING_PAUSED || (count > 0 && list.items.every((i) => priceShown(i.itemCode)));
+  // A list of only the payment-test item needs no OTP.
+  const listLocked = count > 0 && list.items.every((i) => !needsOtp(i.itemCode)) ? null : locked;
   const listTotal = list.totalPaise != null ? rupees(list.totalPaise / 100) : null;
 
   const sidebar = (
@@ -231,7 +238,7 @@ export default function PurchasePage({
               Filters
               {active.length > 0 && <span className={s.badge}>{active.length}</span>}
             </button>
-            {!ORDERING_PAUSED && (
+            {listOpen && (
               <button type="button" className={s.listButton} onClick={() => setOpen('list')}>
                 <svg viewBox="0 0 20 20" aria-hidden="true">
                   <path d="M4 5h12M4 10h12M4 15h8" />
@@ -290,7 +297,14 @@ export default function PurchasePage({
             ) : (
               <ul className={s.grid}>
                 {items.map((item) => (
-                  <Card key={item.key} item={item} inList={list.find(item.key)} list={list} locked={locked} onVerify={askOtp} />
+                  <Card
+                    key={item.key}
+                    item={item}
+                    inList={list.find(item.key)}
+                    list={list}
+                    locked={needsOtp(item.itemCode) ? locked : null}
+                    onVerify={askOtp}
+                  />
                 ))}
               </ul>
             )}
@@ -321,11 +335,11 @@ export default function PurchasePage({
       </div>
 
       {/* Phones: the list stays one tap away at the bottom once it has items. */}
-      {!ORDERING_PAUSED && count > 0 && !open && (
+      {listOpen && count > 0 && !open && (
         <div className={s.bar}>
           <span>
             {count} {count === 1 ? 'item' : 'items'}
-            {listTotal && !locked && <strong> {listTotal}</strong>}
+            {listTotal && !listLocked && <strong> {listTotal}</strong>}
           </span>
           <button type="button" className={s.primarySmall} onClick={() => setOpen('list')}>
             View list
@@ -344,9 +358,8 @@ export default function PurchasePage({
         aria-label="Your list"
         tabIndex={-1}
       >
-        {/* Paused: a list saved in this browser earlier still holds old prices, so it is not rendered. */}
-        {!ORDERING_PAUSED && (
-          <ListPanel list={list} isSignedIn={isSignedIn} locked={locked} onVerify={askOtp} onClose={() => setOpen(null)} />
+        {listOpen && (
+          <ListPanel list={list} isSignedIn={isSignedIn} locked={listLocked} onVerify={askOtp} onClose={() => setOpen(null)} />
         )}
       </div>
       <Dialog open={otpOpen} onOpenChange={setOtpOpen}>
@@ -584,6 +597,7 @@ function Card({
 }) {
   const name = displayName(item.title);
   const category = item.category && item.category !== 'TRADING VALVES' ? displayName(item.category) : null;
+  const paused = !priceShown(item.itemCode);
   return (
     <li className={s.card} data-in-list={Boolean(inList)}>
       <div className={s.photo}>
@@ -611,22 +625,24 @@ function Card({
 
         <div className={s.cardFoot}>
           <p className={s.price}>
-            {locked ? (
+            {paused ? (
+              <span className={s.onRequest}>Price on request</span>
+            ) : locked ? (
               <span className={s.onRequest}>{locked}</span>
             ) : (
               (item.price ?? <span className={s.onRequest}>Price on request</span>)
             )}
-            {!locked && item.price && (
+            {!paused && !locked && item.price && (
               <span className={s.per}>per {item.unit.toLowerCase() === 'no' ? 'piece' : item.unit.toLowerCase()}</span>
             )}
           </p>
-          {locked ? (
-            <button type="button" className={s.add} onClick={onVerify}>
-              Verify mobile number
-            </button>
-          ) : ORDERING_PAUSED ? (
+          {paused ? (
             <button type="button" className={s.add} disabled>
               Ordering paused
+            </button>
+          ) : locked ? (
+            <button type="button" className={s.add} onClick={onVerify}>
+              Verify mobile number
             </button>
           ) : inList ? (
             <div className={s.inList}>

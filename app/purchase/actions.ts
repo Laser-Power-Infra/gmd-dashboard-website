@@ -1,5 +1,6 @@
 'use server';
 
+import { needsOtp } from '@/app/purchase/catalog';
 import { resolveStockLines } from '@/app/purchase/data';
 import { getCurrentUser } from '@/lib/auth/session';
 import { prisma } from '@/lib/prisma';
@@ -15,19 +16,23 @@ import { purchaseLinesSchema } from '@/lib/schemas/cost';
  * the webhook calls markPaid, and an abandoned checkout stays payable on /cost.
  */
 export async function startPurchase(input: unknown): Promise<
-  | { ok: true; orderId: string; amount: number; keyId: string; prefill: { name: string; email: string; contact: string } }
+  | { ok: true; orderId: string; amount: number; keyId: string; prefill: { name: string; email: string; contact?: string } }
   | { ok: false; message: string; needsOtp?: true }
 > {
-  const session = await getCurrentUser();
-  // No session (also: it ended after 1 hour idle) or no verified mobile: the browser keeps the list and asks for the OTP.
-  if (!session?.mobile) return { ok: false, needsOtp: true, message: 'Verify your mobile number to buy.' };
-  const keyId = process.env.RAZORPAY_KEY_ID;
-  if (!keyId) return { ok: false, message: 'Online payment is not available right now. Please request a quote.' };
-
   const parsed = purchaseLinesSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? 'Invalid list.' };
 
-  const { lines, unknown } = await resolveStockLines(parsed.data, true);
+  const session = await getCurrentUser();
+  // A list of only the payment-test item needs a signed-in account (the order is tied to it) but no OTP.
+  const otpFree = parsed.data.every((l) => !needsOtp(l.itemCode));
+  // No session (also: it ended after 1 hour idle) or no verified mobile: the browser keeps the list and asks for the OTP.
+  if (!session || (!session.mobile && !otpFree)) {
+    return { ok: false, needsOtp: true, message: 'Verify your mobile number to buy.' };
+  }
+  const keyId = process.env.RAZORPAY_KEY_ID;
+  if (!keyId) return { ok: false, message: 'Online payment is not available right now. Please request a quote.' };
+
+  const { lines, unknown } = await resolveStockLines(parsed.data, !!session.mobile);
   if (unknown.length > 0) return { ok: false, message: `Unknown item code(s): ${unknown.join(', ')}` };
   if (lines.some((l) => l.unitPrice == null || l.unitPrice <= 0)) {
     return { ok: false, message: 'Some items have no price yet. Please request a quote.' };
@@ -44,7 +49,7 @@ export async function startPurchase(input: unknown): Promise<
     select: { name: true, email: true, company: true, gstNumber: true },
   });
   if (!user) return { ok: false, needsOtp: true, message: 'Verify your mobile number to buy.' };
-  const name = user.name ?? user.email ?? session.mobile;
+  const name = user.name ?? user.email ?? session.mobile ?? '';
   const email = user.email ?? '';
 
   const row = await prisma.costRequest.create({
@@ -63,7 +68,7 @@ export async function startPurchase(input: unknown): Promise<
   try {
     const orderId = await createOrder(amount, row.id);
     await prisma.costRequest.update({ where: { id: row.id }, data: { razorpayOrderId: orderId } });
-    return { ok: true, orderId, amount, keyId, prefill: { name, email, contact: session.mobile } };
+    return { ok: true, orderId, amount, keyId, prefill: { name, email, ...(session.mobile ? { contact: session.mobile } : {}) } };
   } catch (err) {
     console.error('Razorpay order failed for Buy Now:', err);
     // No order means nothing to pay; drop the row rather than leave a dead QUOTED request.
