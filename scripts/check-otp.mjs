@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 
 process.env.NEXTAUTH_SECRET = 'check-secret';
-const { OTP_MAX_ATTEMPTS, hashOtp, otpBlocked } = await import('../lib/otp.ts');
+const { OTP_MAX_ATTEMPTS, hashOtp, otpBlocked, otpText } = await import('../lib/otp.ts');
 const { MOBILE_RE } = await import('../lib/auth/schemas.ts');
 
 const now = new Date('2026-11-30T10:00:00Z');
@@ -27,5 +27,7 @@ for (const ok of ['9876543210', '6000000000']) assert.ok(MOBILE_RE.test(ok), ok)
 for (const bad of ['5876543210', '987654321', '98765432100', '+919876543210', '98765 43210']) {
   assert.ok(!MOBILE_RE.test(bad), bad);
 }
+
+assert.match(otpText('012345'), /code is 012345\. It is valid for 5 minutes/, 'text carries the code and validity');
 
 console.log('check-otp: ok');
