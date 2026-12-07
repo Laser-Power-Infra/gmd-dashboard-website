@@ -70,9 +70,9 @@ for (const needle of ['Full Name', 'Co', 'e@x.com', '29ABCDE1234F1Z5', 'Butterfl
   assert.match(mail.text, new RegExp(needle), `confirmation email must carry "${needle}"`);
 }
 
-/* ── 20 lakh rule: online only below the limit ───────────── */
-assert.equal(canPayOnline(19_99_999 * 100), true);
-assert.equal(canPayOnline(20_00_000 * 100), false, '20 lakh exactly is offline');
+/* ── 5 lakh rule: online up to the limit ───────────── */
+assert.equal(canPayOnline(5_00_000 * 100), true, '5 lakh exactly is online');
+assert.equal(canPayOnline(5_00_000 * 100 + 1), false);
 assert.equal(canPayOnline(0), false);
 assert.equal(canPayOnline(99), false, 'under Rs 1 Razorpay rejects the order');
 assert.equal(canPayOnline(100), true);
@@ -83,7 +83,7 @@ assert.equal(emails, 1, 'a replayed webhook must not email again');
 
 /* ── Webhook route: bad signature rejected, good one marks paid ── */
 const { POST } = await import(pathToFileURL(path.join(root, 'app/api/razorpay/webhook/route.ts')).href);
-const event = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_9', order_id: 'order_9' } } } });
+const event = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_9', order_id: 'order_9', amount: 4200 } } } });
 let marked = null;
 paidCount = 1;
 prisma.costRequest.updateMany = async ({ where, data }) => { marked = { where, data }; return { count: 1 }; };
@@ -93,6 +93,7 @@ assert.equal((await hook('nope')).status, 400);
 assert.equal(marked, null, 'an unsigned event must not touch the database');
 assert.equal((await hook(createHmac('sha256', 'hook_secret').update(event).digest('hex'))).status, 200);
 assert.equal(marked.where.razorpayOrderId, 'order_9');
+assert.equal(marked.where.quotedAmount, 4200, 'a payment of another amount must not mark the order paid');
 assert.equal(marked.data.razorpayPaymentId, 'pay_9');
 
 /* ── Admin quote: rupees -> paise (same schema as setQuoteAction) ── */

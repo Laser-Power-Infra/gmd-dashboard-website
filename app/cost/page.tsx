@@ -34,7 +34,7 @@ export default async function Page({ searchParams }: Props) {
     prisma.costRequest.findMany({
       where: { userId: session.id },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, status: true, items: true, quotedAmount: true, createdAt: true, paidAt: true },
+      select: { id: true, status: true, items: true, quotedAmount: true, freightAmount: true, gstAmount: true, paymentMode: true, createdAt: true, paidAt: true },
     }),
     prisma.user.findUnique({
       where: { id: session.id },

@@ -1392,3 +1392,44 @@
     backdrop-filter: none;
   }
 }
+
+/* Delivery pincode and the goods / delivery / GST breakdown in the list footer. */
+.pinRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.pinRow .input {
+  width: 9.5em;
+  font-variant-numeric: tabular-nums;
+}
+
+.pinError {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.sums {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.sums div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sums dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}

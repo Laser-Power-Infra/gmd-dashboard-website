@@ -107,7 +107,7 @@ export default async function CostRequestsPage() {
                         <QuoteAmountForm id={req.id} quotedPaise={req.quotedAmount} />
                         {req.status === 'QUOTED' && req.quotedAmount && (
                           <span className="text-xs text-slate-500">
-                            {canPayOnline(req.quotedAmount) ? 'Customer can pay online' : 'Over 20 lakh: send quotation by email'}
+                            {canPayOnline(req.quotedAmount) ? 'Customer can pay online' : 'Over ₹5 lakh: send quotation by email'}
                           </span>
                         )}
                       </div>

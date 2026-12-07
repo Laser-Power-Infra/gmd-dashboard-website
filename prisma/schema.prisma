@@ -118,12 +118,56 @@ model CostRequest {
   razorpayOrderId   String?   @unique
   razorpayPaymentId String?   @unique
   paidAt            DateTime?
+  /// /purchase carts only: the server-computed breakdown (app/purchase/freight.ts), amounts in paise.
+  /// Stored so the order keeps its numbers when rates or weights change later.
+  /// On a Buy Now order quotedAmount = goodsAmount + freightAmount + gstAmount.
+  pincode       String?
+  freightZone   String?
+  chargeableKg  Int?
+  goodsAmount   Int?
+  freightAmount Int?
+  gstAmount     Int?
+  /// razorpay | proforma | quote; null on /cost estimate requests.
+  paymentMode   String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([email])
   @@index([userId])
   @@map("cost_requests")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Delivery charge (freight) reference data for /purchase. Seeded from
+// prisma/seeds/freight_config.json by scripts/seed-freight.mjs and read by
+// app/purchase/data.ts. Rates and zones are replaced here, never in code.
+// ─────────────────────────────────────────────────────────────
+
+/// Keys: packing_factor, gst_rate, razorpay_multiplier, online_limit, heavy_cart_kg, heavy_unit_kg
+model FreightSetting {
+  key   String  @id
+  value Decimal @db.Decimal(14, 5)
+
+  @@map("freight_settings")
+}
+
+model FreightZone {
+  zone      String  @id
+  name      String
+  ratePerKg Decimal @db.Decimal(10, 2)
+  minCharge Decimal @db.Decimal(10, 2)
+
+  @@map("freight_zones")
+}
+
+/// First 2 digits of a pincode, plus 3-digit overrides (which win).
+model PincodeZone {
+  prefix    String @id
+  prefixLen Int
+  state     String
+  zone      String
+
+  @@map("pincode_zone")
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -370,6 +414,11 @@ model PurchaseItemPrice {
   /// Set by scripts/seed-final-prices.mjs from the final price sheet; the cost sync never touches it.
   /// null = "Price on request".
   finalPrice Decimal? @db.Decimal(12, 2)
+  /// Shipping weight of one unit in kg, for the delivery charge. Set by scripts/seed-freight.mjs.
+  /// null = no automatic delivery charge: a cart holding this item goes to a quote.
+  unitWeightKg Decimal? @db.Decimal(10, 2)
+  /// DATA | INTERPOLATED | ESTIMATE - which weights are still estimates.
+  weightSource String?
   imageUrl  String?  // full URL of the item photo on S3; null = no photo
   metadata  Json     @default("{}") // free-form extra details (HSN, weight, description, ...)
   updatedAt DateTime @updatedAt

@@ -166,9 +166,9 @@ assert.equal(toStockItem({ ...row, price: { toString: () => '2958.28' } }).price
 assert.equal(toStockItem({ ...row, price: { toString: () => '2958.28' } }).unitPrice, 2958.28);
 assert.equal(card.unitPrice, null);
 
-/* Buy Now vs Request Quote: online only strictly below 20 lakh, never for 0 or unknown. */
-assert.equal(canPayOnline(20_00_000 * 100 - 1), true);
-assert.equal(canPayOnline(20_00_000 * 100), false);
+/* Buy Now vs Request Quote: online up to Rs 5 lakh inclusive, never for 0 or unknown. */
+assert.equal(canPayOnline(5_00_000 * 100), true);
+assert.equal(canPayOnline(5_00_000 * 100 + 1), false);
 assert.equal(canPayOnline(0), false);
 assert.equal(canPayOnline(null), false);
 

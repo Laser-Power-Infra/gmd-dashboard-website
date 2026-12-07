@@ -9,6 +9,10 @@ export type OrderRow = {
   status: string;
   items: unknown;
   quotedAmount: number | null;
+  /** Paise; set on orders priced by the delivery-charge calculation. */
+  freightAmount: number | null;
+  gstAmount: number | null;
+  paymentMode: string | null;
   createdAt: Date;
   paidAt: Date | null;
 };
@@ -30,7 +34,7 @@ function lineName(i: unknown): string {
 function stage(row: OrderRow): { label: string; tone: 'wait' | 'act' | 'done' | 'off' } {
   switch (row.status) {
     case 'NEW':
-      return { label: 'Waiting for quote', tone: 'wait' };
+      return { label: row.paymentMode === 'proforma' ? 'Proforma invoice to follow' : 'Waiting for quote', tone: 'wait' };
     case 'CONTACTED':
       return { label: 'In discussion', tone: 'wait' };
     case 'QUOTED':
@@ -121,6 +125,18 @@ export default function CostOrders({ rows }: { rows: OrderRow[] }) {
                     </p>
                   </li>
                 ))}
+                {showAmount && row.freightAmount != null && (
+                  <>
+                    <li className={s.line}>
+                      <p className={s.lineName}>Delivery charge</p>
+                      <p className={s.linePrice}>{formatRupees(row.freightAmount)}</p>
+                    </li>
+                    <li className={s.line}>
+                      <p className={s.lineName}>GST 18%</p>
+                      <p className={s.linePrice}>{formatRupees(row.gstAmount ?? 0)}</p>
+                    </li>
+                  </>
+                )}
               </ul>
             </details>
           </li>

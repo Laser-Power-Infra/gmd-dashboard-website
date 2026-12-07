@@ -9,6 +9,7 @@ import {
   toStockItem,
   type CatalogFilters,
 } from '@/app/purchase/catalog';
+import { computeCart, freightConfig } from '@/app/purchase/freight';
 import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
 
@@ -85,7 +86,7 @@ export async function resolveStockLines(input: StockLineInput[], withPrices: boo
         itemName: { equals: cleanItemName(l.itemName), mode: 'insensitive' as const },
       })),
     },
-    select: { itemCode: true, itemName: true, metadata: true, finalPrice: true },
+    select: { itemCode: true, itemName: true, metadata: true, finalPrice: true, unitWeightKg: true },
   });
   const byKey = new Map(rows.map((r) => [stockKey(r.itemCode, r.itemName), r]));
 
@@ -97,8 +98,12 @@ export async function resolveStockLines(input: StockLineInput[], withPrices: boo
       unknown.push(line.itemCode);
       continue;
     }
-    const m = row.metadata as { category?: string; unit?: string; rowCount?: number };
+    const m = row.metadata as { category?: string; unit?: string; rowCount?: number; stockQty?: number };
     lines.push({
+      /** kg per unit, kept on the saved order so it does not change when weights are corrected later. */
+      unitWeightKg: row.unitWeightKg == null ? null : Number(row.unitWeightKg),
+      /** Most that can be ordered (stock actuators); null = no cap. Written by scripts/seed-final-prices.mjs. */
+      stockQty: typeof m.stockQty === 'number' ? m.stockQty : null,
       itemCode: row.itemCode,
       itemName: row.itemName,
       category: m.category ?? '',
@@ -116,7 +121,49 @@ export async function resolveStockLines(input: StockLineInput[], withPrices: boo
   return { lines, unknown };
 }
 
-export type TypeTile = { type: string; count: number; image: string | null };
+/** Rates, zones and thresholds from the freight tables. Throws if they were never seeded. */
+async function loadFreightConfig() {
+  const [settings, zones, prefixes] = await Promise.all([
+    prisma.freightSetting.findMany(),
+    prisma.freightZone.findMany(),
+    prisma.pincodeZone.findMany(),
+  ]);
+  return freightConfig({
+    settings: settings.map((s) => ({ key: s.key, value: Number(s.value) })),
+    zones: zones.map((z) => ({ zone: z.zone, name: z.name, ratePerKg: Number(z.ratePerKg), minCharge: Number(z.minCharge) })),
+    prefixes,
+  });
+}
+
+/**
+ * Goods, delivery charge, GST and total for a list, all from the database.
+ * `withPrices` is true only for a mobile-verified session: without it the priced items
+ * come back as NO_PRICE, so no price or delivery charge leaves the server.
+ * `lines` are the resolved lines to save on an order.
+ */
+export async function quoteCart(input: StockLineInput[], pincode: string, withPrices: boolean) {
+  const [{ lines, unknown }, cfg] = await Promise.all([resolveStockLines(input, withPrices), loadFreightConfig()]);
+  const byKey = new Map(lines.map((l) => [stockKey(l.itemCode, l.itemName), l]));
+  const seen = new Set<string>();
+  const quote = computeCart(
+    cfg,
+    input.map((l) => {
+      const key = stockKey(l.itemCode, cleanItemName(l.itemName));
+      // A repeated line is refused (the list cannot produce one): two lines would each pass the stock cap.
+      const row = seen.has(key) ? undefined : byKey.get(key);
+      seen.add(key);
+      return {
+        code: l.itemCode,
+        qty: l.quantity,
+        item: row ? { price: row.unitPrice, unitWeightKg: row.unitWeightKg, stockQty: row.stockQty } : null,
+      };
+    }),
+    pincode
+  );
+  return { quote, lines, unknown };
+}
+
+export type TypeTile ={ type: string; count: number; image: string | null };
 
 /**
  * One entry per item type for the /purchase "Valve type" filter: how many

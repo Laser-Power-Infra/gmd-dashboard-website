@@ -3,15 +3,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import { startPurchase } from '@/app/purchase/actions';
+import { quoteCartAction, startPurchase } from '@/app/purchase/actions';
 import { priceShown, type StockItem } from '@/app/purchase/catalog';
-import { canPayOnline } from '@/lib/paymentLimit';
+import type { Quote } from '@/app/purchase/freight';
+import { useDebounce } from '@/lib/hooks/useDebounce';
 import { loadCheckout, openRazorpayCheckout } from '@/lib/razorpayCheckout';
 
 /**
  * The enquiry list for /purchase: saved in localStorage under the same key the
  * old page used, so lists people already built carry over. Validated inline, sent either as
- * Buy now (Razorpay, under 20 lakh) or as a quote request.
+ * Pay online (Razorpay, order total up to Rs 5 lakh), a proforma invoice request, or a quote request.
+ * Delivery charge, GST and total always come from the server (quoteCartAction).
  */
 
 // Same limits as purchaseLinesSchema (lib/schemas/cost.ts).
@@ -20,6 +22,7 @@ export const MAX_ITEMS = 50;
 export const MAX_REMARKS = 500;
 export const MAX_NOTES = 2000;
 const STORAGE_KEY = 'gmd-enquiry-list';
+const PINCODE_KEY = 'gmd-delivery-pincode';
 
 export interface ListItem {
   key: string;
@@ -50,13 +53,18 @@ export const qtyError = (value: string) => {
 
 export type ListStep = 'list' | 'quote' | 'sent' | 'paid';
 
-/** `onNeedsOtp` runs when Buy Now is refused because the session has no verified mobile (or has ended). */
-export function useEnquiryList(onNeedsOtp: () => void) {
+/** `sessionKey` changes when the buyer signs in or verifies, so the figures are fetched again. `onNeedsOtp` runs when Buy Now is refused because the session has no verified mobile (or has ended). */
+export function useEnquiryList(onNeedsOtp: () => void, sessionKey: string) {
   const [items, setItems] = useState<ListItem[]>([]);
   const [step, setStep] = useState<ListStep>('list');
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState<'buy' | 'quote' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pincode, setPincodeState] = useState('');
+  /** Server figures for the list as it is now; null while they are being fetched. */
+  const [answer, setQuote] = useState<Quote | null>(null);
+  /** The server could not work out the figures (for example, rates not loaded): the list can still be sent for a quote. */
+  const [quoteFailed, setQuoteFailed] = useState(false);
 
   // Read after hydration so the server HTML (empty list) matches the first client render.
   const loaded = useRef(false);
@@ -68,6 +76,7 @@ export function useEnquiryList(onNeedsOtp: () => void) {
       const usable = Array.isArray(saved) ? saved.filter((i: ListItem) => priceShown(i.itemCode)) : [];
       // eslint-disable-next-line react-hooks/set-state-in-effect
       if (usable.length > 0) setItems(usable);
+      setPincodeState(localStorage.getItem(PINCODE_KEY) ?? '');
     } catch {
       // Private mode or corrupt data: start empty.
     }
@@ -83,6 +92,16 @@ export function useEnquiryList(onNeedsOtp: () => void) {
   }, [items]);
 
   const find = (key: string) => items.find((i) => i.key === key);
+
+  const setPincode = (value: string) => {
+    const digits = value.replace(/D/g, '').slice(0, 6);
+    setPincodeState(digits);
+    try {
+      localStorage.setItem(PINCODE_KEY, digits);
+    } catch {
+      // Storage unavailable: the pincode still works for this visit.
+    }
+  };
 
   const add = (item: StockItem) => {
     if (find(item.key)) return;
@@ -129,22 +148,57 @@ export function useEnquiryList(onNeedsOtp: () => void) {
   };
 
   const hasInvalidQty = items.some((i) => qtyError(i.quantity) !== null);
-  const allPriced = items.length > 0 && items.every((i) => i.unitPrice != null && i.unitPrice > 0);
-  const totalPaise = allPriced
-    ? items.reduce((sum, i) => sum + Math.round(i.unitPrice! * 100) * Number(clampQty(i.quantity)), 0)
-    : null;
-  const buyable = canPayOnline(totalPaise);
-
   const lines = () =>
     items.map((i) => ({ itemCode: i.itemCode, itemName: i.name, quantity: Number(clampQty(i.quantity)), remarks: i.remarks }));
+
+  // Ask the server again 300 ms after the list or pincode last changed. Only the newest answer is kept.
+  // A pincode still being typed is not sent, so "not found" never shows mid-typing.
+  const pin = pincode.length === 6 ? pincode : '';
+  const liveKey =
+    hasInvalidQty || items.length === 0
+      ? ''
+      : JSON.stringify([pin, sessionKey, items.map((i) => [i.itemCode, i.name, clampQty(i.quantity)])]);
+  const quoteKey = useDebounce(liveKey, 300);
+  const latest = useRef('');
+  useEffect(() => {
+    latest.current = quoteKey;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setQuote(null);
+    setQuoteFailed(false);
+    if (!quoteKey) return;
+    quoteCartAction(lines(), pin)
+      .catch(() => null)
+      .then((q) => {
+        if (latest.current !== quoteKey) return;
+        setQuote(q);
+        setQuoteFailed(!q);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quoteKey]);
+
+  // Figures for an older list or pincode are never shown: a total on screen is always for what is on screen.
+  const quote = liveKey === quoteKey ? answer : null;
+  const priced = quote?.status === 'OK' ? quote : null;
+  /** Order total (goods + delivery + GST) in paise; null until the server has priced the list. */
+  const totalPaise = priced ? Math.round(priced.total! * 100) : null;
+  const buyable = priced?.paymentMode === 'razorpay';
+  /** Server's message for one line of the list ("only 3 in stock"); null when the line is fine. */
+  const lineError = (key: string) => {
+    const e = quote?.errors.find((x) => items[x.line]?.key === key);
+    if (!e) return null;
+    if (e.error === 'EXCEEDS_STOCK') return `Only ${e.stock} in stock`;
+    return e.error === 'BAD_QTY' ? 'Enter a whole number from 1 to 9,999' : 'This item is no longer available. Please remove it.';
+  };
 
   const buyNow = async () => {
     setBusy('buy');
     setError(null);
     try {
       const payload = lines();
-      const [order] = await Promise.all([startPurchase(payload), loadCheckout()]);
+      const [order] = await Promise.all([startPurchase(payload, pin, totalPaise), loadCheckout()]);
       if (!order.ok) {
+        // A price, weight or rate changed since the total was shown: show the new figures.
+        if (order.quote) setQuote(order.quote);
         // The list stays as it is; the buyer verifies again and presses Buy.
         if (order.needsOtp) onNeedsOtp();
         throw new Error(order.message);
@@ -172,7 +226,7 @@ export function useEnquiryList(onNeedsOtp: () => void) {
       const res = await fetch('/api/purchase-enquiry', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: notes, items: lines() }),
+        body: JSON.stringify({ message: notes, items: lines(), pincode: pin }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -203,6 +257,11 @@ export function useEnquiryList(onNeedsOtp: () => void) {
     busy,
     error,
     hasInvalidQty,
+    pincode,
+    setPincode,
+    quote,
+    quoteFailed: quoteFailed && liveKey === quoteKey,
+    lineError,
     totalPaise,
     buyable,
     buyNow,

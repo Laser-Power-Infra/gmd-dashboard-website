@@ -86,7 +86,7 @@ export default function PurchasePage({
   const list = useEnquiryList(() => {
     setExpired(isVerified);
     askOtp();
-  });
+  }, `${isSignedIn}-${isVerified}`);
 
   // The session ends 1 hour after the last request. `items` is new on every
   // server render, so this re-arms on each navigation; when it fires, the server
@@ -661,7 +661,8 @@ function Card({
 }
 
 function Stepper({ item, list, label }: { item: ListItem; list: ReturnType<typeof useEnquiryList>; label: string }) {
-  const err = qtyError(item.quantity);
+  // Typing mistakes first, then what the server says about this line (for example, more than is in stock).
+  const err = qtyError(item.quantity) ?? list.lineError(item.key);
   const id = `stock-qty-${item.key}`;
   return (
     <div className={s.stepperWrap}>
@@ -716,6 +717,9 @@ function ListPanel({
 }) {
   const { items, step } = list;
   const total = !locked && list.totalPaise != null ? rupees(list.totalPaise / 100) : null;
+  const { quote } = list;
+  const proforma = quote?.status === 'OK' && quote.paymentMode === 'proforma';
+  const fixCart = list.hasInvalidQty || quote?.status === 'FIX_CART';
   const verify = (
     <>
       <p className={s.rule}>{locked}</p>
@@ -789,7 +793,7 @@ function ListPanel({
   if (step === 'quote') {
     return (
       <div className={s.panelBody}>
-        {head('Ask for a quote', () => list.setStep('list'))}
+        {head(proforma ? 'Request proforma invoice' : 'Ask for a quote', () => list.setStep('list'))}
         <div className={s.scrollArea}>
         <ul className={s.lines}>
           {items.map((i) => (
@@ -840,9 +844,9 @@ function ListPanel({
               type="button"
               className={s.primary}
               onClick={list.sendQuote}
-              disabled={list.busy !== null || list.hasInvalidQty}
+              disabled={list.busy !== null || fixCart}
             >
-              {list.busy === 'quote' ? 'Sending…' : 'Send quote request'}
+              {list.busy === 'quote' ? 'Sending…' : proforma ? 'Send proforma invoice request' : 'Send quote request'}
             </button>
           ) : (
             signIn('Sign in to send the request')
@@ -886,19 +890,71 @@ function ListPanel({
       </ul>
 
       <div className={s.panelFoot}>
+        {!locked && (
+          <>
+            <label className={s.pinRow}>
+              <span>Delivery pincode</span>
+              <input
+                className={s.input}
+                inputMode="numeric"
+                autoComplete="postal-code"
+                maxLength={6}
+                placeholder="6 digits"
+                value={list.pincode}
+                onChange={(e) => list.setPincode(e.target.value)}
+                aria-invalid={quote?.status === 'PINCODE_INVALID'}
+                aria-describedby="pin-note"
+              />
+            </label>
+            <p id="pin-note" className={quote?.status === 'PINCODE_INVALID' ? s.pinError : s.rule} role="status">
+              {list.hasInvalidQty
+                ? 'Fix the quantities marked above.'
+                : list.quoteFailed
+                  ? 'The delivery charge is not available right now. Please request a quote.'
+                  : !quote
+                    ? 'Working out your total…'
+                  : quote.status === 'FIX_CART'
+                    ? 'Fix the items marked above.'
+                    : quote.status === 'PINCODE_INVALID'
+                      ? 'We could not find this pincode. Please check it.'
+                      : quote.status === 'PINCODE_REQUIRED'
+                        ? 'Enter your delivery pincode to see the delivery charge and total.'
+                        : quote.status === 'QUOTE_REQUIRED'
+                          ? quote.reason === 'HEAVY'
+                            ? `This is a heavy load (${quote.chargeableKg.toLocaleString('en-IN')} kg), so our team will arrange transport and send you a quote.`
+                            : 'Some items are priced on request, so we will quote this list.'
+                          : quote.status === 'OK'
+                            ? proforma
+                              ? `Delivering to ${quote.state}. Orders above ₹5,00,000 are paid by bank transfer (NEFT/RTGS) against a proforma invoice.`
+                              : `Delivering to ${quote.state}. You can pay online now.`
+                            : ''}
+            </p>
+            {quote && quote.goods > 0 && !fixCart && (
+              <dl className={s.sums}>
+                <div>
+                  <dt>Goods</dt>
+                  <dd>{rupees(quote.goods)}</dd>
+                </div>
+                {quote.status === 'OK' && (
+                  <>
+                    <div>
+                      <dt>Delivery charge ({quote.chargeableKg.toLocaleString('en-IN')} kg)</dt>
+                      <dd>{rupees(quote.freight!)}</dd>
+                    </div>
+                    <div>
+                      <dt>GST 18%</dt>
+                      <dd>{rupees(quote.gst!)}</dd>
+                    </div>
+                  </>
+                )}
+              </dl>
+            )}
+          </>
+        )}
         {total && (
           <p className={s.total}>
-            <span>Total</span>
+            <span>Order total</span>
             <strong>{total}</strong>
-          </p>
-        )}
-        {!locked && (
-          <p className={s.rule}>
-            {list.buyable
-              ? 'Under ₹20 lakh, so you can pay online now.'
-              : total
-                ? 'Orders of ₹20 lakh and above are quoted by our sales team.'
-                : 'Some items are priced on request, so we will quote this list.'}
           </p>
         )}
         {list.error && (
@@ -908,38 +964,28 @@ function ListPanel({
         )}
         {locked ? (
           verify
-        ) : list.buyable ? (
+        ) : proforma || quote?.status === 'QUOTE_REQUIRED' || list.quoteFailed ? (
+          <button type="button" className={s.primary} onClick={() => list.setStep('quote')} disabled={fixCart}>
+            {proforma ? 'Request proforma invoice' : 'Request quote'}
+          </button>
+        ) : (
           <>
             {isSignedIn ? (
               <button
                 type="button"
                 className={s.primary}
                 onClick={list.buyNow}
-                disabled={list.busy !== null || list.hasInvalidQty}
+                disabled={list.busy !== null || !list.buyable || fixCart}
               >
-                {list.busy === 'buy' ? 'Opening payment…' : `Buy now, ${total}`}
+                {list.busy === 'buy' ? 'Opening payment…' : total ? `Pay ${total} online` : 'Pay online'}
               </button>
             ) : (
               signIn('Sign in to buy')
             )}
-            <button
-              type="button"
-              className={s.textButton}
-              onClick={() => list.setStep('quote')}
-              disabled={list.hasInvalidQty}
-            >
+            <button type="button" className={s.textButton} onClick={() => list.setStep('quote')} disabled={fixCart}>
               Ask for a formal quote instead
             </button>
           </>
-        ) : (
-          <button
-            type="button"
-            className={s.primary}
-            onClick={() => list.setStep('quote')}
-            disabled={list.hasInvalidQty}
-          >
-            Ask for a quote
-          </button>
         )}
       </div>
     </div>

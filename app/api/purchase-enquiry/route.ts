@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
-import { resolveStockLines } from '@/app/purchase/data';
+import { rupees } from '@/app/purchase/catalog';
+import { quoteCart, resolveStockLines } from '@/app/purchase/data';
+import type { Quote } from '@/app/purchase/freight';
 import { getCurrentUser } from '@/lib/auth/session';
 import { purchaseLinesSchema } from '@/lib/schemas/cost';
 import { sendEnquiry } from '@/lib/notify';
@@ -22,7 +24,10 @@ import { prisma } from '@/lib/prisma';
 const enquirySchema = z.object({
   message: z.string().trim().max(2000, 'Notes must be 2000 characters or fewer').optional().default(''),
   items: purchaseLinesSchema,
+  pincode: z.string().trim().max(12).optional().default(''),
 });
+
+const paise = (r: number | null) => (r == null ? null : Math.round(r * 100));
 
 export async function POST(request: Request) {
   const session = await getCurrentUser();
@@ -47,7 +52,20 @@ export async function POST(request: Request) {
 
   // Never trust the client's description, stock figure or price - look each line up.
   // The saved lines are shown back on /cost, so they carry prices only for a mobile-verified session.
-  const { lines, unknown } = await resolveStockLines(parsed.data.items, !!session.mobile);
+  // The delivery charge is worked out too, so sales see the same figures the buyer saw. A list over the
+  // online limit arrives here as a proforma invoice request; a heavy one as a quote request.
+  const { pincode } = parsed.data;
+  let lines, unknown: string[];
+  let quote: Quote | null = null;
+  try {
+    ({ lines, unknown, quote } = await quoteCart(parsed.data.items, pincode, !!session.mobile));
+  } catch (err) {
+    // Freight tables missing or unreadable: the request is still taken, without figures.
+    console.error('Delivery charge could not be computed:', err);
+    ({ lines, unknown } = await resolveStockLines(parsed.data.items, !!session.mobile));
+  }
+  const priced = quote?.status === 'OK' ? quote : null;
+  const proforma = priced?.paymentMode === 'proforma';
 
   if (unknown.length > 0) {
     return Response.json(
@@ -68,7 +86,21 @@ export async function POST(request: Request) {
   const company = user.company ?? '';
   try {
     await prisma.costRequest.create({
-      data: { name, company, email: user.email ?? '', gst: user.gstNumber ?? '', items: lines, userId: session.id },
+      data: {
+        name,
+        company,
+        email: user.email ?? '',
+        gst: user.gstNumber ?? '',
+        items: lines,
+        userId: session.id,
+        pincode: pincode || null,
+        chargeableKg: quote?.chargeableKg || null,
+        freightZone: priced?.zone ?? null,
+        goodsAmount: paise(priced?.goods ?? null),
+        freightAmount: paise(priced?.freight ?? null),
+        gstAmount: paise(priced?.gst ?? null),
+        paymentMode: proforma ? 'proforma' : 'quote',
+      },
     });
   } catch (err) {
     console.error('Failed to save purchase request:', err);
@@ -81,9 +113,11 @@ export async function POST(request: Request) {
   const { message } = parsed.data;
   // Best-effort notification; the saved row is the record and the customer sees it on /cost.
   await sendEnquiry(
-    `Stock request: ${lines.length} item(s) - ${company || name}`,
+    `${proforma ? 'Proforma invoice request' : 'Stock request'}: ${lines.length} item(s) - ${company || name}`,
     [
-      'New stock request from the /purchase catalogue. Quote it on /admin/cost-requests.',
+      proforma
+        ? 'The order total is above the online payment limit. Send a proforma invoice for bank transfer (NEFT/RTGS).'
+        : 'New stock request from the /purchase catalogue. Quote it on /admin/cost-requests.',
       '',
       `Name:    ${name}`,
       `Company: ${company || '-'}`,
@@ -100,6 +134,17 @@ export async function POST(request: Request) {
           `  ${l.itemCode}  ${l.itemName}  [${l.category}]  qty ${l.quantity} ${l.unit}  ` +
           `(in stock: ${l.inStock})${l.remarks ? `  remarks: ${l.remarks}` : ''}`
       ),
+      '',
+      `Delivery pincode: ${pincode || '-'}${quote?.state ? ` (${quote.state}, zone ${quote.zone})` : ''}`,
+      `Chargeable weight: ${quote?.chargeableKg != null ? `${quote.chargeableKg} kg` : '-'}${quote?.reason === 'HEAVY' ? ' (heavy load: transport to be quoted)' : ''}`,
+      ...(priced
+        ? [
+            `Goods:           ${rupees(priced.goods)}`,
+            `Delivery charge: ${rupees(priced.freight!)}`,
+            `GST 18%:         ${rupees(priced.gst!)}`,
+            `Order total:     ${rupees(priced.total!)}`,
+          ]
+        : []),
       '',
       `Received: ${new Date().toISOString()}`,
     ].join('\n')

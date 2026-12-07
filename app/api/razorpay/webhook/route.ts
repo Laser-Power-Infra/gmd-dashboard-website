@@ -11,7 +11,7 @@ export async function POST(req: Request) {
     return new Response('bad signature', { status: 400 });
   }
 
-  let event: { event?: string; payload?: { payment?: { entity?: { id?: string; order_id?: string } } } };
+  let event: { event?: string; payload?: { payment?: { entity?: { id?: string; order_id?: string; amount?: number } } } };
   try {
     event = JSON.parse(raw);
   } catch {
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
 
   const payment = event.payload?.payment?.entity;
   if (event.event === 'payment.captured' && payment?.id && payment.order_id) {
-    await markPaid(payment.order_id, payment.id);
+    await markPaid(payment.order_id, payment.id, payment.amount);
   }
   return new Response('ok');
 }

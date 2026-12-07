@@ -17,6 +17,7 @@ const ID = 'test-payment-valve-100';
 const CODE = PRICE_TEST_CODE;
 const NAME = 'TEST VALVE PAYMENT CHECK';
 const PRICE = 100; // finalPrice: what the buyer pays, shown as-is
+const WEIGHT_KG = 1; // without a weight the list is quote-only; with it the minimum delivery charge and GST are added
 
 assert.equal(cleanItemName(NAME), NAME, 'name must already be in cleaned form');
 
@@ -32,8 +33,8 @@ if (process.argv.includes('--remove')) {
 } else {
   const metadata = JSON.stringify({ ...filterableSpecs(NAME), description: 'Payment test item - delete after testing' });
   await sql`
-    INSERT INTO "purchase_item_prices" ("id", "itemCode", "itemName", "finalPrice", "metadata", "updatedAt")
-    VALUES (${ID}, ${CODE}, ${NAME}, ${PRICE}, ${metadata}::jsonb, now())
-    ON CONFLICT ("itemCode", "itemName") DO UPDATE SET "finalPrice" = ${PRICE}, "updatedAt" = now()`;
+    INSERT INTO "purchase_item_prices" ("id", "itemCode", "itemName", "finalPrice", "unitWeightKg", "weightSource", "metadata", "updatedAt")
+    VALUES (${ID}, ${CODE}, ${NAME}, ${PRICE}, ${WEIGHT_KG}, 'test', ${metadata}::jsonb, now())
+    ON CONFLICT ("itemCode", "itemName") DO UPDATE SET "finalPrice" = ${PRICE}, "unitWeightKg" = ${WEIGHT_KG}, "weightSource" = 'test', "updatedAt" = now()`;
   console.log(`Test valve ready at ₹${PRICE}: search "${CODE}" on /purchase.`);
 }

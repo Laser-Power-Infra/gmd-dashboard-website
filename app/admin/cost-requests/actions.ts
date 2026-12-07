@@ -31,7 +31,15 @@ export async function setQuoteAction(_prev: QuoteFormState, formData: FormData):
 
   const { count } = await prisma.costRequest.updateMany({
     where: { id: parsed.data.id, status: { not: 'PAID' } },
-    data: { quotedAmount: parsed.data.amount, status: 'QUOTED', razorpayOrderId: null },
+    // A typed quote replaces the computed goods / delivery / GST breakdown, which no longer adds up to it.
+    data: {
+      quotedAmount: parsed.data.amount,
+      status: 'QUOTED',
+      razorpayOrderId: null,
+      goodsAmount: null,
+      freightAmount: null,
+      gstAmount: null,
+    },
   });
   if (count === 0) return { ok: false, message: 'Request not found or already paid' };
 
