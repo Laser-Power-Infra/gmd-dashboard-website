@@ -18,9 +18,7 @@ import {
   parseCatalogParams,
   toggle,
   parseItemSpecs,
-  sellingPrice,
   toStockItem,
-  vaRule,
   PRICE_TEST_CODE,
   SHOW_PRICES,
   priceShown,
@@ -161,29 +159,11 @@ assert.equal(card.key, `RBD1|${BFV}`);
 /* Price label: rupees, Indian digit grouping, formatted once on the server. */
 const row = { itemCode: 'X1', itemName: BFV, imageUrl: null, metadata: {} };
 assert.equal(card.price, null, 'no price column -> no label');
-// The stored figure is COST; the card shows cost + VA% (this 200 mm butterfly: 20%).
-assert.equal(toStockItem({ ...row, price: 1 }).price, '₹1.20');
-assert.equal(toStockItem({ ...row, price: 1250000.5 }).price, '₹15,00,000.60');
-assert.equal(toStockItem({ ...row, price: { toString: () => '99.99' } }).price, '₹119.99'); // Prisma Decimal
-assert.equal(toStockItem({ ...row, price: { toString: () => '99.99' } }).unitPrice, 119.99);
-
-/* Minimum VA% by product line. */
-const va = (n) => vaRule(n)?.pct ?? null;
-assert.equal(va('SLUICE VALVE 80MM PN-16 METAL TO RUBBER DUCTILE IRON NON-RISING'), 15);
-assert.equal(va('SLUICE VALVE 80MM PN-16 METAL TO METAL CAST IRON RISING'), 30);
-assert.equal(va('CHECK VALVE 80MM PN-16 METAL TO METAL DUCTILE IRON SWING TYPE'), 30);
-assert.equal(va('BUTTERFLY VALVE 450MM PN-16 GEAR OP DUCTILE IRON FLANGE TYPE'), 20);
-assert.equal(va('BUTTERFLY VALVE 500MM PN-16 GEAR OP DUCTILE IRON FLANGE TYPE'), 35);
-assert.equal(va('TPAV 250MM BODY DUCTILE IRON STD'), 35);
-assert.equal(va('DPCV 600MM PN-16 METAL TO RUBBER DUCTILE IRON FLANGE TYPE'), 20);
-assert.equal(va('DPCV 700MM PN-16 METAL TO RUBBER DUCTILE IRON FLANGE TYPE'), 35);
-assert.equal(va('ACTUATOR K300/RPM48 ACTUATOR WD1612Z00'), 5);
-assert.equal(va('GEAR BOX 6000 NM WORM GEAR BOX DUCTILE IRON STD'), 5);
-assert.equal(va('PLUG VALVE 100MM PN-16 DUCTILE IRON'), 100);
-assert.equal(va('SPARE 20MM BOLT STAINLESS STEEL'), null, 'no rule given -> stays at cost');
-assert.equal(sellingPrice(1700, 'SLUICE VALVE 80MM PN-16 METAL TO RUBBER DUCTILE IRON NON-RISING'), 1955);
-assert.equal(sellingPrice(250, 'SPARE 20MM BOLT STAINLESS STEEL'), 250);
-for (const c of [0.01, 1335.21, 4430.9, 999999.99]) assert.ok(sellingPrice(c, BFV) >= c, 'VA is never negative');
+// The stored figure is the FINAL price from the price sheet: shown exactly, nothing added.
+assert.equal(toStockItem({ ...row, price: 1 }).price, '₹1.00');
+assert.equal(toStockItem({ ...row, price: 1250000.5 }).price, '₹12,50,000.50');
+assert.equal(toStockItem({ ...row, price: { toString: () => '2958.28' } }).price, '₹2,958.28'); // Prisma Decimal
+assert.equal(toStockItem({ ...row, price: { toString: () => '2958.28' } }).unitPrice, 2958.28);
 assert.equal(card.unitPrice, null);
 
 /* Buy Now vs Request Quote: online only strictly below 20 lakh, never for 0 or unknown. */

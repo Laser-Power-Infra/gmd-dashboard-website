@@ -5,7 +5,7 @@ import {
   needsOtp,
   priceShown,
   cleanItemName,
-  sellingPrice, stockKey,
+  stockKey,
   toStockItem,
   type CatalogFilters,
 } from '@/app/purchase/catalog';
@@ -34,14 +34,14 @@ export async function getCatalogPage(f: CatalogFilters, pageSize: number, withPr
   const page = Math.min(f.page, pageCount);
   const rows = await prisma.purchaseItemPrice.findMany({
     where: where(f),
-    select: { itemCode: true, itemName: true, imageUrl: true, metadata: true, price: true },
+    select: { itemCode: true, itemName: true, imageUrl: true, metadata: true, finalPrice: true },
     orderBy: { id: 'asc' }, // cuids are time-ordered, so this is the original sheet order
     skip: (page - 1) * pageSize,
     take: pageSize,
   });
   // Hidden or not verified: the price is dropped here, on the server, so it never reaches the browser.
-  const items = rows.map((r) =>
-    toStockItem(!priceShown(r.itemCode) || (needsOtp(r.itemCode) && !withPrices) ? { ...r, price: null } : r)
+  const items = rows.map(({ finalPrice, ...r }) =>
+    toStockItem({ ...r, price: !priceShown(r.itemCode) || (needsOtp(r.itemCode) && !withPrices) ? null : finalPrice })
   );
   return { items, total, page, pageCount };
 }
@@ -85,7 +85,7 @@ export async function resolveStockLines(input: StockLineInput[], withPrices: boo
         itemName: { equals: cleanItemName(l.itemName), mode: 'insensitive' as const },
       })),
     },
-    select: { itemCode: true, itemName: true, metadata: true, price: true },
+    select: { itemCode: true, itemName: true, metadata: true, finalPrice: true },
   });
   const byKey = new Map(rows.map((r) => [stockKey(r.itemCode, r.itemName), r]));
 
@@ -108,9 +108,9 @@ export async function resolveStockLines(input: StockLineInput[], withPrices: boo
       remarks: line.remarks,
       /** Rupees from the DB; the Buy Now total is built from this, never from the browser. */
       unitPrice:
-        !priceShown(row.itemCode) || (needsOtp(row.itemCode) && !withPrices) || row.price == null
+        !priceShown(row.itemCode) || (needsOtp(row.itemCode) && !withPrices) || row.finalPrice == null
           ? null
-          : sellingPrice(Number(row.price), row.itemName),
+          : Number(row.finalPrice),
     });
   }
   return { lines, unknown };

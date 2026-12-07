@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { startPurchase } from '@/app/purchase/actions';
-import type { StockItem } from '@/app/purchase/catalog';
+import { priceShown, type StockItem } from '@/app/purchase/catalog';
 import { canPayOnline } from '@/lib/paymentLimit';
 import { loadCheckout, openRazorpayCheckout } from '@/lib/razorpayCheckout';
 
@@ -63,8 +63,11 @@ export function useEnquiryList(onNeedsOtp: () => void) {
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+      // Lines whose price is hidden now (saved before prices were paused) are dropped: they carry
+      // old prices and cannot be bought, and would otherwise keep the whole list hidden.
+      const usable = Array.isArray(saved) ? saved.filter((i: ListItem) => priceShown(i.itemCode)) : [];
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (Array.isArray(saved) && saved.length > 0) setItems(saved);
+      if (usable.length > 0) setItems(usable);
     } catch {
       // Private mode or corrupt data: start empty.
     }
