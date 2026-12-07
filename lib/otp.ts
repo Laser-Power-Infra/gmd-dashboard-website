@@ -3,11 +3,13 @@
  * for the code. No database and no server-only imports, so
  * scripts/check-otp.mjs can test the rules directly.
  *
- *   OTP_WEBHOOK_URL    n8n production webhook that sends the SMS / WhatsApp
- *                      message; receives { mobile, otp, validMinutes }
- *   OTP_WEBHOOK_TOKEN  optional; sent as `Authorization: Bearer <token>`
+ *   RABBITMQ_URL  the company broker; the code goes as a WhatsApp text on the
+ *                 "notifications" queue, which the sender service (Evolution) delivers
  */
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
+import amqp from 'amqplib';
+
+const QUEUE = 'notifications';
 
 export const OTP_TTL_MS = 5 * 60_000;
 export const OTP_MAX_ATTEMPTS = 5;
@@ -26,30 +28,38 @@ export function otpBlocked(challenge: { expiresAt: Date; attempts: number } | nu
   return null;
 }
 
-/** True only when the provider accepted the message. */
+/** The WhatsApp text for a code. */
+export const otpText = (otp: string) =>
+  `Your GMD verification code is ${otp}. It is valid for ${OTP_TTL_MS / 60_000} minutes. Do not share it with anyone.`;
+
+/** True only when the broker accepted the message; the sender service delivers it to WhatsApp. */
+// shortcut: one connection per OTP (same as curing-dashboard); share a connection if sends reach many per second.
 export async function sendOtp(mobile: string, otp: string): Promise<boolean> {
-  const url = process.env.OTP_WEBHOOK_URL;
-  const token = process.env.OTP_WEBHOOK_TOKEN;
+  const url = process.env.RABBITMQ_URL;
   if (!url) {
-    // Local testing without a provider: the code is read from the server log.
+    // Local testing without the broker: the code is read from the server log.
     if (process.env.NODE_ENV !== 'production') {
-      console.log('[otp] OTP_WEBHOOK_URL not set - OTP for %s is %s', mobile, otp);
+      console.log('[otp] RABBITMQ_URL not set - OTP for %s is %s', mobile, otp);
       return true;
     }
-    console.error('[otp] NOT SENT - missing OTP_WEBHOOK_URL');
+    console.error('[otp] NOT SENT - missing RABBITMQ_URL');
     return false;
   }
+  const id = randomUUID();
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ mobile, otp, validMinutes: OTP_TTL_MS / 60_000 }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) console.error('[otp] NOT SENT - provider rejected: %s', response.status);
-    return response.ok;
+    const conn = await amqp.connect(url, { timeout: 8000 });
+    try {
+      const ch = await conn.createConfirmChannel();
+      await ch.checkQueue(QUEUE); // the queue belongs to the sender service: fail if missing, never create it
+      const message = { id, version: 1, type: 'whatsapp_text', notification_platform: 'whatsapp', recipient: { to: `91${mobile}` }, text: otpText(otp) };
+      ch.sendToQueue(QUEUE, Buffer.from(JSON.stringify(message)), { persistent: true, contentType: 'application/json', messageId: id });
+      await ch.waitForConfirms();
+    } finally {
+      await conn.close().catch(() => {});
+    }
+    return true;
   } catch (err) {
-    console.error('[otp] NOT SENT - request failed: %s', err instanceof Error ? err.message : err);
+    console.error('[otp] NOT SENT - queue failed: %s', err instanceof Error ? err.message : err);
     return false;
   }
 }
