@@ -11,10 +11,13 @@
  */
 
 /**
- * true = prices hidden and ordering/payment off on /purchase and /cost. The synced prices
- * are cost prices, not selling prices; set to false only once selling prices are loaded.
+ * The one switch for prices. false = prices hidden (dropped on the server, never sent to the
+ * browser) and ordering/payment off on /purchase and /cost. true = prices shown after mobile OTP.
  */
-export const ORDERING_PAUSED: boolean = false;
+export const SHOW_PRICES: boolean = false;
+
+/** The same switch, read the other way round by the code that hides prices. */
+export const ORDERING_PAUSED: boolean = !SHOW_PRICES;
 
 export interface StockItem {
   /** Unique listing key - item code alone is not unique (9 codes carry two different specs). */
