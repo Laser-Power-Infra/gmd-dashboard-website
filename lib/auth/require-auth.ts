@@ -24,13 +24,25 @@ export async function requireAuth(next = '/cost') {
   return user;
 }
 
-/** ADMIN or DEVELOPER — the /admin/* area. */
-export async function requireAdmin() {
-  const user = await requireAuth();
-  if (user.role !== 'ADMIN' && user.role !== 'DEVELOPER') {
-    redirect('/');
-  }
+/** ADMIN or DEVELOPER — the /admin/* area and staff-only pages. `next` is where login returns to. */
+export async function requireAdmin(next?: string) {
+  const user = await requireAuth(next);
+  if (!isElevatedRole(user.role)) redirect('/');
   return user;
+}
+
+/**
+ * ADMIN or DEVELOPER for an API route. Returns the response to send when the
+ * caller may not go on, else null. Route handlers answer with a status instead
+ * of redirecting.
+ */
+export async function denyUnlessAdmin(): Promise<Response | null> {
+  const user = await getCurrentUser();
+  if (!user) return Response.json({ error: 'Please sign in.' }, { status: 401 });
+  if (!isElevatedRole(user.role)) {
+    return Response.json({ error: 'Your account does not have access.' }, { status: 403 });
+  }
+  return null;
 }
 
 /** DEVELOPER only — the role-management page. */

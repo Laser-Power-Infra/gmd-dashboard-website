@@ -1,3 +1,4 @@
+import { denyUnlessAdmin } from "@/lib/auth/require-auth";
 import { findTab } from "@/lib/gmd/tableConfig";
 import {
   getLastSyncAt,
@@ -15,15 +16,17 @@ import {
  *   (no tab)    sync all tabs
  *   ?force=1    bypass the cooldown
  *
- * Deliberately ungated, per the requirement for a plain "Sync" button. The
- * blast radius is bounded by a per-tab 60s cooldown plus an in-flight guard, so
- * a burst of requests cannot hammer the Sheets API or the database.
+ * ADMIN or DEVELOPER only (401 / 403 otherwise). A per-tab 60s cooldown plus an
+ * in-flight guard keep a burst of requests off the Sheets API and the database.
  */
 export const dynamic = "force-dynamic";
 
 const COOLDOWN_MS = 60_000;
 
 export async function POST(request: Request) {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
+
   const params = new URL(request.url).searchParams;
   const force = params.get("force") === "1";
   const tabParam = params.get("tab");
