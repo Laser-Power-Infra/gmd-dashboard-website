@@ -3,6 +3,7 @@ import { rupees } from '@/app/purchase/catalog';
 import { prisma } from '@/lib/prisma';
 import { sendEnquiry } from '@/lib/notify';
 import { costItemLines } from '@/lib/schemas/cost';
+import { unmatchedReason } from '@/lib/unmatchedPayment';
 
 /**
  * Razorpay, with plain fetch + node crypto - no SDK.
@@ -73,18 +74,37 @@ export function verifyWebhookSignature(rawBody: string, signature: string | null
  * Marks the request behind a Razorpay order as paid. Idempotent: the checkout
  * callback and the webhook both call it, only the first one emails.
  * `amountPaise` (the webhook knows it): a payment of any other amount than the stored total is not accepted.
+ *
+ * A payment that fits no order (the quote was changed while the checkout was open, or the amount differs) is money
+ * received with no order marked: the team is alerted. 'alert-failed' = it could not be, so the webhook asks for a retry.
  */
-export async function markPaid(orderId: string, paymentId: string, amountPaise?: number): Promise<boolean> {
+export async function markPaid(orderId: string, paymentId: string, amountPaise?: number): Promise<'paid' | 'already-paid' | 'alerted' | 'alert-failed'> {
   const { count } = await prisma.costRequest.updateMany({
     where: { razorpayOrderId: orderId, status: { not: 'PAID' }, ...(amountPaise == null ? {} : { quotedAmount: amountPaise }) },
     data: { status: 'PAID', razorpayPaymentId: paymentId, paidAt: new Date() },
   });
   if (count === 0) {
-    // Already paid is normal (callback and webhook both arrive). A different amount is not: money moved and no order was marked.
-    if (amountPaise != null && (await prisma.costRequest.count({ where: { razorpayOrderId: orderId, status: { not: 'PAID' } } })) > 0) {
-      console.error(`Razorpay payment ${paymentId} of ${amountPaise} paise does not match order ${orderId}; not marked paid.`);
-    }
-    return false;
+    const row = await prisma.costRequest.findUnique({
+      where: { razorpayOrderId: orderId },
+      select: { id: true, company: true, status: true, quotedAmount: true, razorpayPaymentId: true },
+    });
+    const reason = unmatchedReason(row, paymentId, amountPaise);
+    // Already paid is normal: callback and webhook both arrive.
+    if (!reason) return 'already-paid';
+    console.error(`Razorpay payment ${paymentId} on order ${orderId}: ${reason}`);
+    const sent = await sendEnquiry(
+      `Payment received without an order: ${amountPaise == null ? paymentId : formatRupees(amountPaise)}`,
+      [
+        'Money came in on Razorpay, but no order was marked as paid. Please check it on the Razorpay dashboard and contact the customer.',
+        '',
+        `  Reason:     ${reason}`,
+        ...(amountPaise == null ? [] : [`  Amount:     ${formatRupees(amountPaise)}`]),
+        `  Payment id: ${paymentId}`,
+        `  Order id:   ${orderId}`,
+        ...(row ? [`  Request id: ${row.id} (${row.company})`] : []),
+      ].join('\n')
+    );
+    return sent.ok ? 'alerted' : 'alert-failed';
   }
 
   const row = await prisma.costRequest.findUnique({ where: { razorpayOrderId: orderId } });
@@ -122,5 +142,5 @@ export async function markPaid(orderId: string, paymentId: string, amountPaise?:
       ].join('\n')
     );
   }
-  return true;
+  return 'paid';
 }
