@@ -1,3 +1,4 @@
+import { sendAgainAction } from '@/app/admin/enquiries/actions';
 import { prisma } from '@/lib/prisma';
 import type { Metadata } from 'next';
 
@@ -15,6 +16,13 @@ const STATUS_BADGE: Record<string, string> = {
   CLOSED: 'bg-slate-200 text-slate-600',
 };
 
+/** SENT = handed to the WhatsApp service; delivery itself is not reported back to this site. */
+const GROUP_TEXT: Record<string, string> = {
+  SENT: 'Handed to WhatsApp',
+  FAILED: 'WhatsApp failed',
+  NO_GROUP: 'No WhatsApp group',
+};
+
 function formatDate(date: Date): string {
   return new Intl.DateTimeFormat('en-IN', {
     day: '2-digit',
@@ -30,8 +38,9 @@ export default async function EnquiriesPage() {
     orderBy: { createdAt: 'desc' },
   });
 
-  // Mail is unconfigured, so these rows are the manual chase list.
+  // Rows whose mail did not get out: the manual chase list until "Send again" works.
   const notMailed = enquiries.filter((e) => !e.mailed).length;
+  const canResend = enquiries.some((e) => e.groupStatus && (!e.mailed || e.groupStatus === 'FAILED'));
 
   return (
     <div>
@@ -39,10 +48,17 @@ export default async function EnquiriesPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Enquiries</h1>
           <p className="text-sm text-slate-500">
-            Quote and valve submissions from the website
+            Every form sent from the website
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {canResend && (
+            <form action={sendAgainAction}>
+              <button type="submit" className="rounded-full bg-[#8a4f50] px-4 py-1.5 text-sm font-bold text-white">
+                Send again
+              </button>
+            </form>
+          )}
           {notMailed > 0 && (
             <span className="rounded-full bg-red-100 px-4 py-1.5 text-sm font-bold text-red-700">
               <i className="fas fa-triangle-exclamation mr-1"></i>
@@ -109,6 +125,11 @@ export default async function EnquiriesPage() {
                     {!enq.mailed && (
                       <span className="mt-1 block rounded-full bg-red-100 px-2.5 py-0.5 text-center text-xs font-bold text-red-700">
                         Not emailed
+                      </span>
+                    )}
+                    {enq.groupStatus && (
+                      <span className={`mt-1 block rounded-full px-2.5 py-0.5 text-center text-xs font-bold ${enq.groupStatus === 'SENT' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+                        {GROUP_TEXT[enq.groupStatus] ?? enq.groupStatus}
                       </span>
                     )}
                   </td>

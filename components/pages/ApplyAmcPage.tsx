@@ -1,44 +1,24 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import type { FormEvent, ChangeEvent } from 'react';
+import { useEffect } from 'react';
 
-interface AmcFormData {
-  name: string;
-  company: string;
-  email: string;
-  phone: string;
-  valveTypes: string;
-  requirements: string;
-}
+import { useEnquiryForm } from '@/lib/hooks/useEnquiryForm';
 
-const INITIAL_AMC: AmcFormData = {
+const INITIAL_AMC = {
   name: '',
   company: '',
   email: '',
   phone: '',
   valveTypes: '',
-  requirements: '',
+  message: '',
 };
 
 export default function ApplyAmcPage() {
-  const [formData, setFormData] = useState<AmcFormData>(INITIAL_AMC);
-  const [isSubmitted, setIsSubmitted] = useState(false);
+  const { formData, handleChange, handleSubmit, isSubmitted, isSending, submitError } = useEnquiryForm('amc', INITIAL_AMC);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
-
-  const handleChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
-
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    setIsSubmitted(true);
-    setTimeout(() => setIsSubmitted(false), 5000);
-    setFormData(INITIAL_AMC);
-  };
 
   return (
     <div className="form-page-container">
@@ -54,6 +34,8 @@ export default function ApplyAmcPage() {
               Application submitted! Our technical sales team will review your requirements and contact you with a proposal.
             </div>
           )}
+
+          {submitError && <div className="form-error-message" role="alert">{submitError}</div>}
 
           <form onSubmit={handleSubmit}>
             <div className="form-group">
@@ -82,11 +64,11 @@ export default function ApplyAmcPage() {
             </div>
 
             <div className="form-group">
-              <label htmlFor="requirements">Specific Requirements / Site Details</label>
-              <textarea id="requirements" name="requirements" className="form-control" value={formData.requirements} onChange={handleChange} placeholder="Provide any details about the site conditions or specific maintenance needs..."></textarea>
+              <label htmlFor="message">Specific Requirements / Site Details</label>
+              <textarea id="message" name="message" className="form-control" value={formData.message} onChange={handleChange} placeholder="Provide any details about the site conditions or specific maintenance needs..."></textarea>
             </div>
 
-            <button type="submit" className="submit-btn">Submit Application</button>
+            <button type="submit" className="submit-btn" disabled={isSending}>{isSending ? 'Sending...' : 'Submit Application'}</button>
           </form>
         </div>
       </div>
