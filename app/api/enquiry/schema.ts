@@ -70,7 +70,29 @@ export const reviewEnquirySchema = z
     message: 'Select at least one project, or choose Other and name it',
   });
 
+/** /contact, /complaints and /apply-amc. The field names are the ones the forms use. */
+const requiredText = (label: string) => z.string().trim().min(1, `${label} is required`).max(2000);
+
+export const contactEnquirySchema = z.object({ kind: z.literal('contact'), ...contact, message: requiredText('Message') });
+
+export const complaintEnquirySchema = z.object({
+  kind: z.literal('complaint'),
+  ...contact,
+  message: requiredText('Complaint details'),
+  invoiceNumber: z.string().trim().max(100).optional().default(''),
+});
+
+export const amcEnquirySchema = z.object({
+  kind: z.literal('amc'),
+  ...contact,
+  company: z.string().trim().min(1, 'Company is required').max(150),
+  valveTypes: z.string().trim().min(1, 'Types of valves are required').max(300),
+});
+
 export const enquirySchema = z.discriminatedUnion('kind', [
+  contactEnquirySchema,
+  complaintEnquirySchema,
+  amcEnquirySchema,
   quoteEnquirySchema,
   valveEnquirySchema,
   reviewEnquirySchema,

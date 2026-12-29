@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { postToGroup, type GroupStatus } from '@/lib/enquiryGroup';
 import { sendEnquiry, type NotifyResult } from '@/lib/notify';
 
 /**
@@ -15,7 +16,7 @@ import { sendEnquiry, type NotifyResult } from '@/lib/notify';
  */
 
 export type EnquiryRow = {
-  kind: 'quote' | 'valve' | 'purchase' | 'review';
+  kind: 'quote' | 'valve' | 'purchase' | 'review' | 'contact' | 'complaint' | 'amc';
   name: string;
   company: string;
   email: string;
@@ -24,6 +25,10 @@ export type EnquiryRow = {
   subject: string;
   details: string;
 };
+
+/** The mailbox has its own rule that posts mails with "complaint" in the subject to the group; ours is posted already. */
+const mailSubject = (row: { kind: string; subject: string }) =>
+  row.kind === 'complaint' ? row.subject.replace(/complaint/gi, 'Customer issue') : row.subject;
 
 export async function recordEnquiry(row: EnquiryRow): Promise<{ saved: boolean; sent: NotifyResult }> {
   let id: string | null = null;
@@ -40,16 +45,54 @@ export async function recordEnquiry(row: EnquiryRow): Promise<{ saved: boolean; 
   }
 
   // sendEnquiry logs the full enquiry itself whenever it fails.
-  const sent = await sendEnquiry(row.subject, row.details);
+  const [sent, groupStatus]: [NotifyResult, GroupStatus] = await Promise.all([
+    sendEnquiry(mailSubject(row), row.details),
+    postToGroup(row),
+  ]);
 
-  if (id !== null && sent.ok) {
+  if (id !== null) {
     try {
-      await prisma.enquiry.update({ where: { id }, data: { mailed: true } });
+      await prisma.enquiry.update({ where: { id }, data: { groupStatus, ...(sent.ok ? { mailed: true } : {}) } });
     } catch (err) {
-      // The enquiry is safe in both places; only the "needs chasing" flag is stale.
-      console.error('[enquiry] %s was saved and mailed, but could not be flagged as mailed:', id, err);
+      // The enquiry is safe; only the "needs chasing" flags are stale.
+      console.error('[enquiry] %s was saved, but its mail / group flags could not be written:', id, err);
     }
   }
 
   return { saved: id !== null, sent };
+}
+
+/**
+ * Sends again what did not get out in the last 14 days: the mail, the group post, or both. Runs after each new enquiry,
+ * so a short outage of the mail or WhatsApp service heals by itself. Older rows (no groupStatus) are left alone.
+ */
+export async function retryPending(limit = 10): Promise<number> {
+  const rows = await prisma.enquiry.findMany({
+    where: {
+      groupStatus: { not: null },
+      createdAt: { gte: new Date(Date.now() - 14 * 86_400_000), lt: new Date(Date.now() - 5 * 60_000) },
+      OR: [{ mailed: false }, { groupStatus: 'FAILED' }],
+    },
+    orderBy: { createdAt: 'asc' },
+    take: limit,
+  });
+  let sent = 0;
+  for (const row of rows) {
+    // Claimed first, so two runs at the same time never send the same thing twice.
+    const mail = !row.mailed;
+    const group = row.groupStatus === 'FAILED';
+    const claim = await prisma.enquiry.updateMany({
+      where: { id: row.id, mailed: row.mailed, groupStatus: row.groupStatus },
+      data: { mailed: true, ...(group ? { groupStatus: 'SENT' } : {}) },
+    });
+    if (!claim.count) continue;
+    const mailOk = !mail || (await sendEnquiry(mailSubject(row), row.details)).ok;
+    const groupStatus = group ? await postToGroup(row) : row.groupStatus;
+    if (!mailOk || groupStatus !== 'SENT') {
+      await prisma.enquiry.update({ where: { id: row.id }, data: { mailed: mailOk, groupStatus } });
+    }
+    if (!mailOk || groupStatus === 'FAILED') break; // still down: the rest wait for the next run
+    sent++;
+  }
+  return sent;
 }

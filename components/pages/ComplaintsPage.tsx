@@ -1,42 +1,23 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import type { FormEvent, ChangeEvent } from 'react';
+import { useEffect } from 'react';
 
-interface ComplaintFormData {
-  name: string;
-  email: string;
-  phone: string;
-  invoiceNumber: string;
-  complaintDetails: string;
-}
+import { useEnquiryForm } from '@/lib/hooks/useEnquiryForm';
 
-const INITIAL_COMPLAINT: ComplaintFormData = {
+const INITIAL_COMPLAINT = {
   name: '',
   email: '',
   phone: '',
   invoiceNumber: '',
-  complaintDetails: '',
+  message: '',
 };
 
 export default function ComplaintsPage() {
-  const [formData, setFormData] = useState<ComplaintFormData>(INITIAL_COMPLAINT);
-  const [isSubmitted, setIsSubmitted] = useState(false);
+  const { formData, handleChange, handleSubmit, isSubmitted, isSending, submitError } = useEnquiryForm('complaint', INITIAL_COMPLAINT);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
-
-  const handleChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
-
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    setIsSubmitted(true);
-    setTimeout(() => setIsSubmitted(false), 5000);
-    setFormData(INITIAL_COMPLAINT);
-  };
 
   return (
     <div className="form-page-container">
@@ -52,6 +33,8 @@ export default function ComplaintsPage() {
               Thank you for reaching out. We have received your complaint and our support team will contact you shortly.
             </div>
           )}
+
+          {submitError && <div className="form-error-message" role="alert">{submitError}</div>}
 
           <form onSubmit={handleSubmit}>
             <div className="form-group">
@@ -75,11 +58,11 @@ export default function ComplaintsPage() {
             </div>
 
             <div className="form-group">
-              <label htmlFor="complaintDetails">Complaint Details *</label>
-              <textarea id="complaintDetails" name="complaintDetails" className="form-control" value={formData.complaintDetails} onChange={handleChange} placeholder="Please provide specific details regarding the issue..." required></textarea>
+              <label htmlFor="message">Complaint Details *</label>
+              <textarea id="message" name="message" className="form-control" value={formData.message} onChange={handleChange} placeholder="Please provide specific details regarding the issue..." required></textarea>
             </div>
 
-            <button type="submit" className="submit-btn">Submit Complaint</button>
+            <button type="submit" className="submit-btn" disabled={isSending}>{isSending ? 'Sending...' : 'Submit Complaint'}</button>
           </form>
         </div>
       </div>

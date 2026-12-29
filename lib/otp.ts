@@ -6,10 +6,9 @@
  *   RABBITMQ_URL  the company broker; the code goes as a WhatsApp text on the
  *                 "notifications" queue, which the sender service (Evolution) delivers
  */
-import { createHmac, randomUUID } from 'node:crypto';
-import amqp from 'amqplib';
+import { createHmac } from 'node:crypto';
 
-const QUEUE = 'notifications';
+import { publishWhatsapp } from '@/lib/whatsappQueue';
 
 export const OTP_TTL_MS = 5 * 60_000;
 export const OTP_MAX_ATTEMPTS = 5;
@@ -33,7 +32,6 @@ export const otpText = (otp: string) =>
   `Your GMD verification code is ${otp}. It is valid for ${OTP_TTL_MS / 60_000} minutes. Do not share it with anyone.`;
 
 /** True only when the broker accepted the message; the sender service delivers it to WhatsApp. */
-// shortcut: one connection per OTP (same as curing-dashboard); share a connection if sends reach many per second.
 export async function sendOtp(mobile: string, otp: string): Promise<boolean> {
   const url = process.env.RABBITMQ_URL;
   if (!url) {
@@ -45,21 +43,5 @@ export async function sendOtp(mobile: string, otp: string): Promise<boolean> {
     console.error('[otp] NOT SENT - missing RABBITMQ_URL');
     return false;
   }
-  const id = randomUUID();
-  try {
-    const conn = await amqp.connect(url, { timeout: 8000 });
-    try {
-      const ch = await conn.createConfirmChannel();
-      await ch.checkQueue(QUEUE); // the queue belongs to the sender service: fail if missing, never create it
-      const message = { id, version: 1, type: 'whatsapp_text', notification_platform: 'whatsapp', recipient: { to: `91${mobile}` }, text: otpText(otp) };
-      ch.sendToQueue(QUEUE, Buffer.from(JSON.stringify(message)), { persistent: true, contentType: 'application/json', messageId: id });
-      await ch.waitForConfirms();
-    } finally {
-      await conn.close().catch(() => {});
-    }
-    return true;
-  } catch (err) {
-    console.error('[otp] NOT SENT - queue failed: %s', err instanceof Error ? err.message : err);
-    return false;
-  }
+  return publishWhatsapp({ to: `91${mobile}` }, otpText(otp), '[otp]');
 }

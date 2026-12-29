@@ -1,8 +1,10 @@
+import { after } from 'next/server';
 import { z } from 'zod';
 
 import { otherProducts } from '@/data/otherProducts';
 import { valvesData } from '@/data/valves';
-import { recordEnquiry } from '@/lib/enquiryStore';
+import { recordEnquiry, retryPending } from '@/lib/enquiryStore';
+import { prisma } from '@/lib/prisma';
 import { getSupplyProjectOptions } from '@/lib/supplyProjects';
 
 import { enquirySchema, type EnquiryInput } from './schema';
@@ -10,10 +12,11 @@ import { enquirySchema, type EnquiryInput } from './schema';
 /**
  * POST /api/enquiry
  *
- * Three enquiry shapes, discriminated by `kind`:
+ * Enquiry shapes, discriminated by `kind`:
  *   - "quote"  the site-wide Get a Quote modal
  *   - "valve"  the inquiry form on a valve detail page
  *   - "review" the /performance-review form
+ *   - "contact", "complaint", "amc"  the /contact, /complaints and /apply-amc forms
  *
  * Contact fields are validated with zod; the product is re-resolved from
  * data/valves.ts and data/otherProducts.ts by id, and the pressure/operation
@@ -23,6 +26,8 @@ import { enquirySchema, type EnquiryInput } from './schema';
  * The enquiry is saved through lib/enquiryStore.ts and only then emailed, so a
  * server with no ENQUIRY_* credentials still keeps every enquiry.
  */
+
+const MAX_PER_HOUR = 5;
 
 function resolveValve(valveId: string) {
   const valve = valvesData.find((v) => v.id === valveId) ?? otherProducts.find((p) => p.id === valveId);
@@ -60,6 +65,30 @@ function quoteBody(data: Extract<EnquiryInput, { kind: 'quote' }>) {
   ].join('\n');
 }
 
+const FORM_TEXT = {
+  contact: ['Message', 'New message from the Contact page.'],
+  complaint: ['Complaint', 'New complaint from the website.'],
+  amc: ['AMC application', 'New AMC application from the website.'],
+} as const;
+
+function formBody(data: Extract<EnquiryInput, { kind: 'contact' | 'complaint' | 'amc' }>) {
+  return [
+    FORM_TEXT[data.kind][1],
+    '',
+    `Name:     ${data.name}`,
+    ...(data.company ? [`Company:  ${data.company}`] : []),
+    `Email:    ${data.email}`,
+    `Phone:    ${data.phone}`,
+    ...(data.kind === 'complaint' ? [`Invoice / order no: ${data.invoiceNumber || '-'}`] : []),
+    ...(data.kind === 'amc' ? [`Valves:   ${data.valveTypes}`] : []),
+    '',
+    'Message:',
+    data.message || '-',
+    '',
+    `Received: ${new Date().toISOString()}`,
+  ].join('\n');
+}
+
 export async function POST(request: Request) {
   let body: unknown;
   try {
@@ -74,12 +103,24 @@ export async function POST(request: Request) {
   }
 
   const data = parsed.data;
+
+  // The same person can send a few forms an hour; more is a script, and each one reaches a WhatsApp group.
+  const recent = await prisma.enquiry
+    .count({ where: { createdAt: { gte: new Date(Date.now() - 60 * 60_000) }, OR: [{ email: data.email }, { phone: data.phone }] } })
+    .catch(() => 0);
+  if (recent >= MAX_PER_HOUR) {
+    return Response.json({ ok: false, error: 'We already have your messages and will contact you shortly.' }, { status: 429 });
+  }
+
   let subject: string;
   let text: string;
 
   if (data.kind === 'quote') {
     subject = `Quote request: ${data.valveType} x${data.quantity} - ${data.name}`;
     text = quoteBody(data);
+  } else if (data.kind === 'contact' || data.kind === 'complaint' || data.kind === 'amc') {
+    subject = `${FORM_TEXT[data.kind][0]}: ${data.name}${data.company ? `, ${data.company}` : ''}`;
+    text = formBody(data);
   } else if (data.kind === 'review') {
     // Same rule as products: a listed project must be one the server offers.
     const known = await getSupplyProjectOptions();
@@ -142,6 +183,7 @@ export async function POST(request: Request) {
     ].join('\n');
   }
 
+  after(() => retryPending().catch((err) => console.error('[enquiry] retry of older enquiries failed:', err)));
   const { saved, sent } = await recordEnquiry({
     kind: data.kind,
     name: data.name,

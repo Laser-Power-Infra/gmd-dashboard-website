@@ -1,3 +1,5 @@
+import ContactForm from '@/components/pages/ContactForm';
+
 export default function ContactPage() {
   return (
     <div className="contact-page-container">
@@ -100,21 +102,7 @@ export default function ContactPage() {
             {/* Right side: Form */}
             <div className="contact-form-wrapper">
               <h2 className="form-heading">Don&apos;t Hesitate To Contact Us</h2>
-              <form className="contact-form">
-                <div className="form-group">
-                  <input type="text" placeholder="Name*" required />
-                </div>
-                <div className="form-group">
-                  <input type="email" placeholder="Email*" required />
-                </div>
-                <div className="form-group">
-                  <input type="tel" placeholder="Your Phone*" required />
-                </div>
-                <div className="form-group">
-                  <textarea placeholder="Your Message" rows={5}></textarea>
-                </div>
-                <button type="button" className="btn-submit-contact">SUBMIT</button>
-              </form>
+              <ContactForm />
             </div>
           </div>
         </div>

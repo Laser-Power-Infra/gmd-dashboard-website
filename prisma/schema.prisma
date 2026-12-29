@@ -380,6 +380,8 @@ model Enquiry {
   subject   String
   details   String
   mailed    Boolean  @default(false)
+  // WhatsApp group post: SENT, FAILED, NO_GROUP (lib/enquiryGroup.ts); null = older row
+  groupStatus String?
   status    String   @default("NEW")
   createdAt DateTime @default(now())
 
