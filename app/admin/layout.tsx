@@ -42,6 +42,12 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               >
                 Enquiries
               </Link>
+              <Link
+                href="/engineering-data"
+                className="font-medium text-[#8a4f50] hover:text-[#6e3e3f]"
+              >
+                Engineering Data
+              </Link>
               {/* Role management is DEVELOPER-only. */}
               {isDeveloper && (
                 <Link

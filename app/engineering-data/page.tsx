@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import EngineeringDataPage from '@/components/technical/EngineeringDataPage';
+import { requireAdmin } from '@/lib/auth/require-auth';
 
 export const metadata: Metadata = {
   title: 'Engineering Data',
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
     icon: '/uploads/2025/04/header-final-logo.webp',
   },
   alternates: { canonical: '/engineering-data' },
-  // Internal commercial data (stock, BOMs, contract review) — reachable by link, kept out of search.
+  // Internal data for staff (requireAdmin below), kept out of search.
   robots: { index: false, follow: false },
 };
 
@@ -21,7 +22,8 @@ export const metadata: Metadata = {
  * subtree out of static rendering, so it is wrapped in Suspense here. Everything
  * inside renders the same on the server and the client.
  */
-export default function Page() {
+export default async function Page() {
+  await requireAdmin('/engineering-data');
   return (
     <Suspense fallback={null}>
       <EngineeringDataPage />

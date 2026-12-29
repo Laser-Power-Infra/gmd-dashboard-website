@@ -1,8 +1,9 @@
 import { ENGINEERING_TABS, findTab } from "@/lib/gmd/tableConfig";
 import { getEngineeringTab } from "@/lib/gmd/engineeringData";
+import { denyUnlessAdmin } from "@/lib/auth/require-auth";
 
 /**
- * GET /api/engineering-data/[tab]
+ * GET /api/engineering-data/[tab] - ADMIN or DEVELOPER only (401 / 403 otherwise)
  *
  * Serves one table **from Postgres** — this route never talks to Google. Use
  * `POST /api/engineering-data/sync` to refresh the database from the sheet.
@@ -17,6 +18,9 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ tab: string }> },
 ) {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
+
   const { tab: tabKey } = await params;
 
   const tab = findTab(tabKey);

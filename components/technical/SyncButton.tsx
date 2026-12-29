@@ -16,7 +16,7 @@ type SyncResult =
  * syncs only the tab it belongs to (`?tab=<key>`), so the cooldown is per-tab
  * and syncing one table cannot block another.
  *
- * The endpoint is intentionally ungated, so this handles the cooldown response
+ * This handles the cooldown response
  * (429) and per-tab failure (207) gracefully rather than as a hard error.
  */
 export default function SyncButton({
