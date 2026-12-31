@@ -22,6 +22,12 @@ model User {
   passwordHash  String?
   company       String?
   gstNumber     String?
+  /// Price access on /purchase for the company and gstNumber above. null = never asked,
+  /// PENDING = sent, staff to decide, APPROVED, REJECTED = may send again, BLOCKED = cut off
+  /// by staff, may not ask again. Staff set it at /admin/buyers; it is read from this row on
+  /// every priced request (app/purchase/priceAccess.ts).
+  gstStatus      String?
+  gstSubmittedAt DateTime?
   contactNumber String?
   role          String    @default("USER")
 
@@ -31,6 +37,7 @@ model User {
   accounts      Account[]
   sessions      Session[]
   costRequests  CostRequest[]
+  priceViews    PriceView[]
 
   @@map("users")
 }
@@ -427,4 +434,19 @@ model PurchaseItemPrice {
 
   @@unique([itemCode, itemName])
   @@map("purchase_item_prices")
+}
+
+/// One row per priced item (PurchaseItemPrice.id) an approved account was shown on one day
+/// (India time). It is the daily price limit's counter and the record of who saw which price
+/// (app/purchase/priceAccess.ts). Not linked to the item row, so reseeding the catalogue never fails on it.
+model PriceView {
+  userId    String
+  day       DateTime @db.Date
+  itemId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day, itemId])
+  @@map("price_views")
 }

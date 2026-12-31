@@ -10,6 +10,7 @@ import {
   type CatalogFilters,
 } from '@/app/purchase/catalog';
 import { computeCart, freightConfig } from '@/app/purchase/freight';
+import { claimPriceViews } from '@/app/purchase/priceAccess';
 import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/prisma';
 
@@ -26,25 +27,38 @@ export function countCatalog(f: Omit<CatalogFilters, 'page'>) {
 }
 
 /**
- * One page of matching items, the page clamped to the last one.
- * `withPrices` is true only for a mobile-verified session.
+ * The one place a price is released: the ids of the rows whose price may leave the server.
+ * `viewer` is the id of an account approved to see prices (getPriceAccess), else null. The test item
+ * is open to anyone; every other priced row needs a viewer with room left in today's limit.
+ * `limited` = that limit hid at least one price here.
  */
-export async function getCatalogPage(f: CatalogFilters, pageSize: number, withPrices: boolean) {
+async function openPrices(rows: { id: string; itemCode: string; finalPrice: unknown }[], viewer: string | null) {
+  const priced = rows.filter((r) => priceShown(r.itemCode) && r.finalPrice != null);
+  const gated = priced.filter((r) => needsOtp(r.itemCode));
+  const claim = viewer && gated.length > 0 ? await claimPriceViews(viewer, gated.map((r) => r.id)) : null;
+  const open = new Set(priced.filter((r) => !needsOtp(r.itemCode) || claim?.open.has(r.id)).map((r) => r.id));
+  return { open, limited: claim?.limited ?? false };
+}
+
+/**
+ * One page of matching items, the page clamped to the last one.
+ * `viewer`: see openPrices.
+ */
+export async function getCatalogPage(f: CatalogFilters, pageSize: number, viewer: string | null) {
   const total = await countCatalog(f);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(f.page, pageCount);
   const rows = await prisma.purchaseItemPrice.findMany({
     where: where(f),
-    select: { itemCode: true, itemName: true, imageUrl: true, metadata: true, finalPrice: true },
+    select: { id: true, itemCode: true, itemName: true, imageUrl: true, metadata: true, finalPrice: true },
     orderBy: { id: 'asc' }, // cuids are time-ordered, so this is the original sheet order
     skip: (page - 1) * pageSize,
     take: pageSize,
   });
-  // Hidden or not verified: the price is dropped here, on the server, so it never reaches the browser.
-  const items = rows.map(({ finalPrice, ...r }) =>
-    toStockItem({ ...r, price: !priceShown(r.itemCode) || (needsOtp(r.itemCode) && !withPrices) ? null : finalPrice })
-  );
-  return { items, total, page, pageCount };
+  // Not open to this visitor: the price is dropped here, on the server, so it never reaches the browser.
+  const { open, limited } = await openPrices(rows, viewer);
+  const items = rows.map(({ id, finalPrice, ...r }) => toStockItem({ ...r, price: open.has(id) ? finalPrice : null }));
+  return { items, total, page, pageCount, limited };
 }
 
 /**
@@ -76,9 +90,9 @@ export type StockLineInput = { itemCode: string; itemName: string; quantity: num
  * Re-resolves submitted list lines against PurchaseItemPrice (only those rows,
  * max 50). Name, category, unit, stock figure and unit price come from the
  * database, never from the browser. `unknown` lists codes with no match.
- * `withPrices` is true only for a mobile-verified session.
+ * `viewer`: see openPrices.
  */
-export async function resolveStockLines(input: StockLineInput[], withPrices: boolean) {
+export async function resolveStockLines(input: StockLineInput[], viewer: string | null) {
   const rows = await prisma.purchaseItemPrice.findMany({
     where: {
       OR: input.map((l) => ({
@@ -86,8 +100,9 @@ export async function resolveStockLines(input: StockLineInput[], withPrices: boo
         itemName: { equals: cleanItemName(l.itemName), mode: 'insensitive' as const },
       })),
     },
-    select: { itemCode: true, itemName: true, metadata: true, finalPrice: true, unitWeightKg: true },
+    select: { id: true, itemCode: true, itemName: true, metadata: true, finalPrice: true, unitWeightKg: true },
   });
+  const { open } = await openPrices(rows, viewer);
   const byKey = new Map(rows.map((r) => [stockKey(r.itemCode, r.itemName), r]));
 
   const lines = [];
@@ -112,10 +127,7 @@ export async function resolveStockLines(input: StockLineInput[], withPrices: boo
       quantity: line.quantity,
       remarks: line.remarks,
       /** Rupees from the DB; the Buy Now total is built from this, never from the browser. */
-      unitPrice:
-        !priceShown(row.itemCode) || (needsOtp(row.itemCode) && !withPrices) || row.finalPrice == null
-          ? null
-          : Number(row.finalPrice),
+      unitPrice: open.has(row.id) ? Number(row.finalPrice) : null,
     });
   }
   return { lines, unknown };
@@ -137,12 +149,12 @@ async function loadFreightConfig() {
 
 /**
  * Goods, delivery charge, GST and total for a list, all from the database.
- * `withPrices` is true only for a mobile-verified session: without it the priced items
- * come back as NO_PRICE, so no price or delivery charge leaves the server.
+ * `viewer`: see openPrices. Without one the priced items come back as NO_PRICE, so no price or
+ * delivery charge leaves the server.
  * `lines` are the resolved lines to save on an order.
  */
-export async function quoteCart(input: StockLineInput[], pincode: string, withPrices: boolean) {
-  const [{ lines, unknown }, cfg] = await Promise.all([resolveStockLines(input, withPrices), loadFreightConfig()]);
+export async function quoteCart(input: StockLineInput[], pincode: string, viewer: string | null) {
+  const [{ lines, unknown }, cfg] = await Promise.all([resolveStockLines(input, viewer), loadFreightConfig()]);
   const byKey = new Map(lines.map((l) => [stockKey(l.itemCode, l.itemName), l]));
   const seen = new Set<string>();
   const quote = computeCart(

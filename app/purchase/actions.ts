@@ -1,12 +1,15 @@
 'use server';
 
+import { after } from 'next/server';
+
 import { needsOtp, rupees } from '@/app/purchase/catalog';
 import { quoteCart } from '@/app/purchase/data';
 import type { Quote } from '@/app/purchase/freight';
-import { getCurrentUser } from '@/lib/auth/session';
+import { getPriceAccess } from '@/app/purchase/priceAccess';
+import { sendEnquiry } from '@/lib/notify';
 import { prisma } from '@/lib/prisma';
 import { canPayOnline, createOrder } from '@/lib/razorpay';
-import { purchaseLinesSchema } from '@/lib/schemas/cost';
+import { gstVerifySchema, purchaseLinesSchema } from '@/lib/schemas/cost';
 
 const paise = (rupeesAmount: number) => Math.round(rupeesAmount * 100);
 const cleanPincode = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 12) : '');
@@ -14,14 +17,14 @@ const cleanPincode = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 
 /**
  * Live figures for the /purchase list: goods, delivery charge, GST and total, computed
  * on the server from the database (app/purchase/freight.ts). Called on every list or
- * pincode change. Prices and delivery charge are returned only to a mobile-verified
- * session (the same rule as the catalogue). null = the list itself is not valid.
+ * pincode change. Prices and delivery charge are returned only to an approved buyer
+ * (getPriceAccess, the same rule as the catalogue). null = the list itself is not valid.
  */
 export async function quoteCartAction(input: unknown, pincode: unknown): Promise<Quote | null> {
   const parsed = purchaseLinesSchema.safeParse(input);
   if (!parsed.success) return null;
-  const session = await getCurrentUser();
-  return (await quoteCart(parsed.data, cleanPincode(pincode), !!session?.mobile)).quote;
+  const { viewer } = await getPriceAccess();
+  return (await quoteCart(parsed.data, cleanPincode(pincode), viewer)).quote;
 }
 
 const REFUSED: Record<Quote['status'], string> = {
@@ -50,12 +53,16 @@ export async function startPurchase(input: unknown, pincode: unknown, expectedPa
   const parsed = purchaseLinesSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? 'Invalid list.' };
 
-  const session = await getCurrentUser();
-  // A list of only the payment-test item needs a signed-in account (the order is tied to it) but no OTP.
+  const { session, access, viewer } = await getPriceAccess();
+  // A list of only the payment-test item needs a signed-in account (the order is tied to it) but no OTP and no GST.
   const otpFree = parsed.data.every((l) => !needsOtp(l.itemCode));
   // No session (also: it ended after 1 hour idle) or no verified mobile: the browser keeps the list and asks for the OTP.
-  if (!session || (!session.mobile && !otpFree)) {
+  if (!session || (access === 'NO_MOBILE' && !otpFree)) {
     return { ok: false, needsOtp: true, message: 'Verify your mobile number to buy.' };
+  }
+  // Mobile verified but the company GST is not approved: an OTP would not help, so the buyer is told what is missing.
+  if (access !== 'APPROVED' && !otpFree) {
+    return { ok: false, message: 'Your company GST must be approved before you can buy.' };
   }
   const keyId = process.env.RAZORPAY_KEY_ID;
   if (!keyId) return { ok: false, message: 'Online payment is not available right now. Please request a quote.' };
@@ -63,7 +70,7 @@ export async function startPurchase(input: unknown, pincode: unknown, expectedPa
   let quote: Quote;
   let lines;
   try {
-    ({ quote, lines } = await quoteCart(parsed.data, cleanPincode(pincode), !!session.mobile));
+    ({ quote, lines } = await quoteCart(parsed.data, cleanPincode(pincode), viewer));
   } catch (err) {
     console.error('Delivery charge could not be computed:', err);
     return { ok: false, message: 'The delivery charge is not available right now. Please request a quote.' };
@@ -119,4 +126,46 @@ export async function startPurchase(input: unknown, pincode: unknown, expectedPa
     await prisma.costRequest.delete({ where: { id: row.id } }).catch(() => {});
     return { ok: false, message: 'Could not start the payment. Please try again.' };
   }
+}
+
+/**
+ * "Verify company GST" on /purchase. Saves the company and GSTIN on the signed-in account and puts
+ * it in the staff queue at /admin/buyers. Nothing unlocks here: prices show only once staff approve.
+ */
+export async function submitGst(input: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
+  const parsed = gstVerifySchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? 'Please check the details.' };
+
+  const { session, access, company: savedCompany, gstNumber: savedGst } = await getPriceAccess();
+  if (!session || access === 'NO_MOBILE') return { ok: false, message: 'Verify your mobile number first.' };
+  // An approval belongs to the number it was given for, so an approved account cannot swap its GSTIN here.
+  if (access === 'APPROVED') return { ok: false, message: 'Your company GST is already approved.' };
+  // Staff cut this account off: sending the GST again must not put it back in the queue.
+  if (access === 'BLOCKED') return { ok: false, message: 'Prices are not available for this account. Please contact us.' };
+  const { company, gst } = parsed.data;
+  // Sent again unchanged while waiting: nothing new for staff to look at.
+  if (access === 'PENDING' && company === savedCompany && gst === savedGst) return { ok: true };
+
+  const user = await prisma.user.update({
+    where: { id: session.id },
+    data: { company, gstNumber: gst, gstStatus: 'PENDING', gstSubmittedAt: new Date() },
+    select: { name: true, mobile: true, email: true },
+  });
+  // The saved row is the request; the mail only tells staff it is there, so it does not hold up the reply.
+  after(async () => {
+    const others = await prisma.user.count({ where: { gstNumber: gst, id: { not: session.id } } });
+    await sendEnquiry(
+      `Price access request: ${company}`,
+      [
+        'A buyer on /purchase asked to see prices. Approve or reject at /admin/buyers.',
+        '',
+        `Company: ${company}`,
+        `GSTIN:   ${gst}${others > 0 ? ` (already on ${others} other account${others === 1 ? '' : 's'})` : ''}`,
+        `Name:    ${user.name ?? '-'}`,
+        `Mobile:  ${user.mobile ?? '-'}`,
+        `Email:   ${user.email ?? '-'}`,
+      ].join('\n')
+    );
+  });
+  return { ok: true };
 }

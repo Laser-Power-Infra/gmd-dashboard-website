@@ -12,7 +12,8 @@
 
 /**
  * The one switch for prices. false = prices hidden (dropped on the server, never sent to the
- * browser) and ordering/payment off on /purchase and /cost. true = prices shown after mobile OTP.
+ * browser) and ordering/payment off on /purchase and /cost. true = prices shown to a buyer who
+ * verified a mobile number by OTP and whose company GST staff approved (see priceAccess below).
  */
 export const SHOW_PRICES: boolean = false;
 
@@ -25,8 +26,36 @@ export const PRICE_TEST_CODE = 'TEST-PAY-100';
 /** Whether this item's price may leave the server and the item be bought. */
 export const priceShown = (itemCode: string) => SHOW_PRICES || itemCode === PRICE_TEST_CODE;
 
-/** Whether seeing this item's price and buying it needs a mobile verified by OTP. The test item does not. */
+/** Whether seeing this item's price and buying it needs an approved buyer (priceAccess below). The test item does not. */
 export const needsOtp = (itemCode: string) => itemCode !== PRICE_TEST_CODE;
+
+/** Where a visitor stands on seeing prices. Only APPROVED is sent any. */
+export type PriceAccess = 'SIGNED_OUT' | 'NO_MOBILE' | 'NO_GST' | 'PENDING' | 'REJECTED' | 'APPROVED' | 'BLOCKED';
+
+/**
+ * The rule for who may see a price: a mobile number verified by OTP, and a company GST that staff
+ * approved at /admin/buyers. `user` is the database row (null = signed out); an unknown status opens nothing.
+ * REJECTED may send the GST again; BLOCKED (staff cut an approved account off) may not.
+ */
+export function priceAccess(user: { mobile: string | null; gstStatus: string | null } | null): PriceAccess {
+  if (!user) return 'SIGNED_OUT';
+  if (!user.mobile) return 'NO_MOBILE';
+  const s = user.gstStatus;
+  return s === 'PENDING' || s === 'REJECTED' || s === 'APPROVED' || s === 'BLOCKED' ? s : 'NO_GST';
+}
+
+/** How many different items one approved account may see the price of in a day. */
+export const PRICE_VIEWS_PER_DAY = 300;
+
+/**
+ * Which of the `wanted` item ids may show a price. Items already seen today (`seen`) stay open, so a
+ * buyer at the limit can still read their list and pay; new ones (`fresh`) fill what is left of the
+ * day's allowance, in the order given. `used` is how many items the account has seen today.
+ */
+export function allowPriceViews(wanted: string[], seen: Set<string>, used: number, limit = PRICE_VIEWS_PER_DAY) {
+  const fresh = [...new Set(wanted)].filter((id) => !seen.has(id)).slice(0, Math.max(0, limit - used));
+  return { fresh, open: new Set([...wanted.filter((id) => seen.has(id)), ...fresh]) };
+}
 
 export interface StockItem {
   /** Unique listing key - item code alone is not unique (9 codes carry two different specs). */

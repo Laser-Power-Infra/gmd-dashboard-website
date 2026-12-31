@@ -77,7 +77,13 @@ export const authOptions: NextAuthOptions = {
               await tx.costRequest.updateMany({ where: { userId: owner.id }, data: { userId: me.id } });
               await tx.user.delete({ where: { id: owner.id } });
             }
-            return tx.user.update({ where: { id: me.id }, data: { mobile } });
+            // The price status of that account (approved, waiting, blocked) comes along with its company and GSTIN,
+            // unless this account has already sent its own. A block always comes along.
+            const gst =
+              owner?.gstStatus && (!me.gstStatus || owner.gstStatus === 'BLOCKED')
+                ? { gstStatus: owner.gstStatus, gstSubmittedAt: owner.gstSubmittedAt, gstNumber: owner.gstNumber, company: owner.company }
+                : {};
+            return tx.user.update({ where: { id: me.id }, data: { mobile, ...gst } });
           });
         }
         user ??= await prisma.user.create({ data: { mobile, contactNumber: mobile } });

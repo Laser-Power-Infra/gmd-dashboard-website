@@ -23,9 +23,12 @@ import {
   SHOW_PRICES,
   priceShown,
   needsOtp,
+  priceAccess,
+  allowPriceViews,
+  PRICE_VIEWS_PER_DAY,
 } from '../app/purchase/catalog.ts';
 import { canPayOnline } from '../lib/paymentLimit.ts';
-import { purchaseLinesSchema } from '../lib/schemas/cost.ts';
+import { gstVerifySchema, isGstin, purchaseLinesSchema } from '../lib/schemas/cost.ts';
 import { normalizeCode, planPriceUpdates, sheetCosts, withSheetCosts } from '../app/purchase/priceSnapshot.ts';
 
 /* Cost from CONSOLIDATED_VALVES: currency, New Global less 15%, no increases, latest quote wins. */
@@ -244,5 +247,40 @@ assert.equal(priceShown(PRICE_TEST_CODE), true, 'test item always priced');
 assert.equal(priceShown('RVBA00001'), SHOW_PRICES, 'real items follow SHOW_PRICES');
 assert.equal(needsOtp(PRICE_TEST_CODE), false, 'test item skips the OTP');
 assert.equal(needsOtp('RVBA00001'), true, 'real items still need the OTP');
+
+/* ── Who may see a price: verified mobile AND a company GST approved by staff ── */
+const MOBILE = '9876543210';
+assert.equal(priceAccess(null), 'SIGNED_OUT');
+assert.equal(priceAccess({ mobile: null, gstStatus: 'APPROVED' }), 'NO_MOBILE', 'an approved GST never replaces the OTP');
+assert.equal(priceAccess({ mobile: MOBILE, gstStatus: null }), 'NO_GST', 'old accounts start without access');
+for (const status of ['PENDING', 'REJECTED', 'APPROVED', 'BLOCKED']) assert.equal(priceAccess({ mobile: MOBILE, gstStatus: status }), status);
+assert.equal(priceAccess({ mobile: MOBILE, gstStatus: 'approved' }), 'NO_GST', 'an unknown status opens nothing');
+
+/* ── Daily price limit: distinct items per account per day ── */
+assert.equal(PRICE_VIEWS_PER_DAY, 300);
+const views = (wanted, seen, used, limit) => {
+  const { open, fresh } = allowPriceViews(wanted, new Set(seen), used, limit);
+  return { open: [...open].sort(), fresh };
+};
+assert.deepEqual(views(['a', 'b'], [], 0, 3), { open: ['a', 'b'], fresh: ['a', 'b'] });
+assert.deepEqual(views(['a', 'b', 'c'], [], 1, 3), { open: ['a', 'b'], fresh: ['a', 'b'] }, 'new items fill only what is left, in order');
+assert.deepEqual(views(['a', 'b', 'c'], ['a'], 3, 3), { open: ['a'], fresh: [] }, 'at the limit, prices already seen today stay');
+assert.deepEqual(views(['a', 'a', 'b'], [], 1, 3), { open: ['a', 'b'], fresh: ['a', 'b'] }, 'a repeated item counts once');
+assert.deepEqual(views(['a'], [], 9, 3), { open: [], fresh: [] }, 'over the limit opens nothing new');
+assert.equal(allowPriceViews(['a'], new Set(), PRICE_VIEWS_PER_DAY).open.size, 0, 'the default limit is PRICE_VIEWS_PER_DAY');
+
+/* ── GSTIN on the "Verify company GST" form: format and check digit ── */
+assert.equal(isGstin('27AAPFU0939F1ZV'), true);
+assert.equal(isGstin('27AAPFU0939F1ZW'), false, 'one wrong character fails the check digit');
+assert.equal(isGstin('27AAPFU0993F1ZV'), false, 'two swapped digits fail the check digit');
+assert.equal(isGstin('19ABCDE1234F1Z5'), false, 'right shape, invented number');
+assert.equal(isGstin('19ABCDE1234F1ZX'), true, 'the example shown on the form must itself pass');
+assert.equal(isGstin('ABC'), false);
+assert.deepEqual(gstVerifySchema.parse({ company: ' Acme Valves ', gst: ' 27aapfu0939f1zv ' }), {
+  company: 'Acme Valves',
+  gst: '27AAPFU0939F1ZV',
+});
+assert.equal(gstVerifySchema.safeParse({ company: 'Acme Valves', gst: '27AAPFU0939F1ZW' }).success, false);
+assert.equal(gstVerifySchema.safeParse({ company: 'A', gst: '27AAPFU0939F1ZV' }).success, false);
 
 console.log('OK - all catalogue checks hold');

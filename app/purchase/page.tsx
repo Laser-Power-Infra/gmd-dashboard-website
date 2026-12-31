@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import PurchasePage from '@/components/purchase/PurchasePage';
-import { getCurrentUser } from '@/lib/auth/session';
 import { ORDERING_PAUSED, catalogQuery, parseCatalogParams } from '@/app/purchase/catalog';
 import { countCatalog, getCatalogOptions, getCatalogPage, getTypeShowcase } from '@/app/purchase/data';
+import { getPriceAccess } from '@/app/purchase/priceAccess';
 
 const PAGE_SIZE = 24;
 
@@ -32,11 +32,10 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
  */
 export default async function Page({ searchParams }: Props) {
   const filters = parseCatalogParams(await searchParams);
-  const user = await getCurrentUser();
-  // Prices leave the server only for a session that verified a mobile number by OTP.
-  const isVerified = !!user?.mobile;
-  const [{ items, total, page, pageCount }, { catalogSize, ...options }, showcase] = await Promise.all([
-    getCatalogPage(filters, PAGE_SIZE, isVerified),
+  // Prices leave the server only for a verified mobile whose company GST staff approved.
+  const { session, access, viewer, company, gstNumber } = await getPriceAccess();
+  const [{ items, total, page, pageCount, limited }, { catalogSize, ...options }, showcase] = await Promise.all([
+    getCatalogPage(filters, PAGE_SIZE, viewer),
     getCatalogOptions(),
     getTypeShowcase(),
   ]);
@@ -50,8 +49,10 @@ export default async function Page({ searchParams }: Props) {
       showcase={showcase}
       filters={{ ...filters, page }}
       pageCount={pageCount}
-      isSignedIn={!!user}
-      isVerified={isVerified}
+      isSignedIn={!!session}
+      access={access}
+      limited={limited}
+      account={{ company, gst: gstNumber }}
     />
   );
 }

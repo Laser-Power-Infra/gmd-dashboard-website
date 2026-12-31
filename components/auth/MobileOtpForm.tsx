@@ -6,10 +6,10 @@ import Link from 'next/link';
 import { signIn } from 'next-auth/react';
 import { requestOtp } from '@/lib/auth/actions';
 
-const field =
+export const field =
   'w-full rounded-md border border-gray-300 bg-slate-50 px-4 py-3 text-gray-900 placeholder:text-gray-400 focus:border-[#7b3e41] focus:outline-none focus:ring-2 focus:ring-[#7b3e41]';
-const label = 'mb-1 block text-xs font-bold uppercase tracking-wide text-gray-700';
-const primary =
+export const label = 'mb-1 block text-xs font-bold uppercase tracking-wide text-gray-700';
+export const primary =
   'w-full rounded-md bg-[#7b3e41] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#5a2c2f] focus:outline-none focus:ring-2 focus:ring-[#7b3e41] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-75';
 const link = 'font-semibold text-[#7b3e41] hover:underline disabled:opacity-60';
 

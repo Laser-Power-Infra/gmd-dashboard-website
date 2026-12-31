@@ -9,6 +9,7 @@ import SignOutButton from '@/components/auth/SignOutButton';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { SESSION_MAX_AGE } from '@/lib/auth/schemas';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 
 import {
   FACETS,
@@ -21,10 +22,12 @@ import {
   toggle,
   type CatalogFilters,
   type FacetKey,
+  type PriceAccess,
   type StockItem,
 } from '@/app/purchase/catalog';
 import type { TypeTile } from '@/app/purchase/data';
 import { archivo } from '@/lib/fonts';
+import GstForm from './GstForm';
 import { MAX_NOTES, MAX_QTY, MAX_REMARKS, clampQty, qtyError, useEnquiryList, type ListItem } from './useEnquiryList';
 import s from './purchase.module.css';
 
@@ -46,8 +49,20 @@ interface Props {
   filters: CatalogFilters;
   pageCount: number;
   isSignedIn: boolean;
-  /** The session verified a mobile number by OTP; only then did the server send prices. */
-  isVerified: boolean;
+  /** Where this visitor stands on seeing prices; the server sent prices only for APPROVED. */
+  access: PriceAccess;
+  /** Today's price limit hid at least one price on this page. */
+  limited: boolean;
+  /** Company and GSTIN already on the account, to start the GST form with. */
+  account: { company: string; gst: string };
+}
+
+/** Why prices are hidden, and the one thing the buyer can do about it. */
+interface Lock {
+  text: string;
+  button: string;
+  /** null = nothing to do but wait for staff. */
+  go: (() => void) | null;
 }
 
 /** Simple gate-valve outline for items without a photo. */
@@ -73,26 +88,34 @@ export default function PurchasePage({
   filters,
   pageCount,
   isSignedIn,
-  isVerified,
+  access,
+  limited,
+  account,
 }: Props) {
   const router = useRouter();
+  const approved = access === 'APPROVED';
   const [open, setOpen] = useState<null | 'list' | 'filters'>(null);
   const [otpOpen, setOtpOpen] = useState(false);
+  const [gstOpen, setGstOpen] = useState(false);
   const [expired, setExpired] = useState(false);
   const askOtp = () => {
     setOpen(null);
     setOtpOpen(true);
   };
+  const askGst = () => {
+    setOpen(null);
+    setGstOpen(true);
+  };
   const list = useEnquiryList(() => {
-    setExpired(isVerified);
+    setExpired(approved);
     askOtp();
-  }, `${isSignedIn}-${isVerified}`);
+  }, `${isSignedIn}-${access}`);
 
   // The session ends 1 hour after the last request. `items` is new on every
   // server render, so this re-arms on each navigation; when it fires, the server
   // is asked, because another tab may have kept the session alive.
   useEffect(() => {
-    if (!isVerified) return;
+    if (!approved) return;
     let timer: number;
     const arm = () => {
       timer = window.setTimeout(async () => {
@@ -102,15 +125,25 @@ export default function PurchasePage({
     };
     arm();
     return () => window.clearTimeout(timer);
-  }, [isVerified, items]);
+  }, [approved, items]);
 
+  const otpLock = (text: string): Lock => ({ text, button: 'Verify mobile number', go: askOtp });
   /** Why prices are hidden, or null when they are shown. Paused items are handled per card. */
-  const locked =
-    isVerified && !expired
+  const locked: Lock | null = expired
+    ? otpLock('Session expired, verify mobile number to see price')
+    : approved
       ? null
-      : expired
-        ? 'Session expired, verify mobile number to see price'
-        : 'Verify mobile number to see price';
+      : access === 'PENDING'
+        ? { text: 'GST sent. Price shows once we approve it', button: 'Waiting for approval', go: null }
+        : access === 'BLOCKED'
+          ? { text: 'Prices are not available for this account. Please contact us', button: 'Not available', go: null }
+          : access === 'NO_GST' || access === 'REJECTED'
+            ? {
+                text: access === 'REJECTED' ? 'GST not approved. Check it and send it again' : 'Verify company GST to see price',
+                button: 'Verify company GST',
+                go: askGst,
+              }
+            : otpLock('Verify mobile number to see price');
   const sheetRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
 
@@ -286,6 +319,13 @@ export default function PurchasePage({
               )}
             </div>
 
+            {limited && (
+              <p className={s.rule} style={{ marginBottom: 16 }} role="status">
+                You have reached today&apos;s limit for viewing prices. New prices show again tomorrow; you can still add
+                items to your list and ask for a quote.
+              </p>
+            )}
+
             {total === 0 ? (
               <div className={s.empty}>
                 <p>Nothing in stock matches these filters.</p>
@@ -303,7 +343,6 @@ export default function PurchasePage({
                     inList={list.find(item.key)}
                     list={list}
                     locked={needsOtp(item.itemCode) ? locked : null}
-                    onVerify={askOtp}
                   />
                 ))}
               </ul>
@@ -359,20 +398,38 @@ export default function PurchasePage({
         tabIndex={-1}
       >
         {listOpen && (
-          <ListPanel list={list} isSignedIn={isSignedIn} locked={listLocked} onVerify={askOtp} onClose={() => setOpen(null)} />
+          <ListPanel list={list} isSignedIn={isSignedIn} locked={listLocked} onClose={() => setOpen(null)} />
         )}
       </div>
       <Dialog open={otpOpen} onOpenChange={setOtpOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Verify your mobile number</DialogTitle>
-            <DialogDescription>Prices are shown once you verify your mobile number with an OTP.</DialogDescription>
+            <DialogDescription>
+              Prices are shown to verified business buyers: first your mobile number, then your company GST.
+            </DialogDescription>
           </DialogHeader>
           <MobileOtpForm
             onVerified={() => {
               setOtpOpen(false);
               setExpired(false);
-              router.refresh(); // the server now sends this page with prices
+              router.refresh(); // the server now sends this page for the signed-in buyer
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+      <Dialog open={gstOpen} onOpenChange={setGstOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Verify your company GST</DialogTitle>
+            <DialogDescription>Prices are shown once we have approved your company&apos;s GST number.</DialogDescription>
+          </DialogHeader>
+          <GstForm
+            account={account}
+            onSent={() => {
+              setGstOpen(false);
+              toast.success('GST sent. We will message you on WhatsApp once it is approved.');
+              router.refresh(); // the server now sends this page as waiting for approval
             }}
           />
         </DialogContent>
@@ -586,14 +643,12 @@ function Card({
   inList,
   list,
   locked,
-  onVerify,
 }: {
   item: StockItem;
   inList?: ListItem;
   list: ReturnType<typeof useEnquiryList>;
-  /** Message shown in place of the price while the session is not verified. */
-  locked: string | null;
-  onVerify: () => void;
+  /** Shown in place of the price while the buyer may not see prices. */
+  locked: Lock | null;
 }) {
   const name = displayName(item.title);
   const category = item.category && item.category !== 'TRADING VALVES' ? displayName(item.category) : null;
@@ -628,7 +683,7 @@ function Card({
             {paused ? (
               <span className={s.onRequest}>Price on request</span>
             ) : locked ? (
-              <span className={s.onRequest}>{locked}</span>
+              <span className={s.onRequest}>{locked.text}</span>
             ) : (
               (item.price ?? <span className={s.onRequest}>Price on request</span>)
             )}
@@ -641,8 +696,8 @@ function Card({
               Ordering paused
             </button>
           ) : locked ? (
-            <button type="button" className={s.add} onClick={onVerify}>
-              Verify mobile number
+            <button type="button" className={s.add} onClick={locked.go ?? undefined} disabled={!locked.go}>
+              {locked.button}
             </button>
           ) : inList ? (
             <div className={s.inList}>
@@ -705,14 +760,12 @@ function ListPanel({
   list,
   isSignedIn,
   locked,
-  onVerify,
   onClose,
 }: {
   list: ReturnType<typeof useEnquiryList>;
   isSignedIn: boolean;
-  /** Not verified (or the session ended): the list is kept, but prices and Buy are hidden until the OTP is done. */
-  locked: string | null;
-  onVerify: () => void;
+  /** The buyer may not see prices (or the session ended): the list is kept, but prices and Buy are hidden. */
+  locked: Lock | null;
   onClose: () => void;
 }) {
   const { items, step } = list;
@@ -720,11 +773,11 @@ function ListPanel({
   const { quote } = list;
   const proforma = quote?.status === 'OK' && quote.paymentMode === 'proforma';
   const fixCart = list.hasInvalidQty || quote?.status === 'FIX_CART';
-  const verify = (
+  const verify = locked && (
     <>
-      <p className={s.rule}>{locked}</p>
-      <button type="button" className={s.primary} onClick={onVerify}>
-        Verify mobile number
+      <p className={s.rule}>{locked.text}</p>
+      <button type="button" className={s.primary} onClick={locked.go ?? undefined} disabled={!locked.go}>
+        {locked.button}
       </button>
     </>
   );

@@ -65,6 +65,22 @@ export function costItemLines(items: unknown): string[] {
 // Official GSTIN format: 2-digit state code + 10-char PAN + entity code + "Z" + check digit
 export const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
+const GSTIN_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/**
+ * Format plus the check digit: the 15th character of a real GSTIN is worked out from the first 14
+ * (mod 36), so a typo or an invented number fails. It does not prove the number is registered.
+ */
+export function isGstin(value: string): boolean {
+  if (!GSTIN_REGEX.test(value)) return false;
+  let sum = 0;
+  for (let i = 0; i < 14; i++) {
+    const product = GSTIN_CHARS.indexOf(value[i]) * (i % 2 ? 2 : 1);
+    sum += Math.floor(product / 36) + (product % 36);
+  }
+  return value[14] === GSTIN_CHARS[(36 - (sum % 36)) % 36];
+}
+
 export const costRequestSchema = z.object({
   name: z
     .string()
@@ -93,6 +109,15 @@ export const costRequestSchema = z.object({
 });
 
 export type CostRequestInput = z.input<typeof costRequestSchema>;
+
+/** The "Verify company GST" form on /purchase, which unlocks prices: the check digit must match too. */
+export const gstVerifySchema = costRequestSchema.pick({ company: true }).extend({
+  gst: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine(isGstin, { message: 'This is not a valid GSTIN. Please check each character.' }),
+});
 
 /** Field errors keyed by zod path: "name", "items" (list-level), "items.0.size", ... */
 export type CostRequestFormState = {

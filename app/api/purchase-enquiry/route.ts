@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { rupees } from '@/app/purchase/catalog';
 import { quoteCart, resolveStockLines } from '@/app/purchase/data';
 import type { Quote } from '@/app/purchase/freight';
-import { getCurrentUser } from '@/lib/auth/session';
+import { getPriceAccess } from '@/app/purchase/priceAccess';
 import { purchaseLinesSchema } from '@/lib/schemas/cost';
 import { sendEnquiry } from '@/lib/notify';
 import { prisma } from '@/lib/prisma';
@@ -30,7 +30,7 @@ const enquirySchema = z.object({
 const paise = (r: number | null) => (r == null ? null : Math.round(r * 100));
 
 export async function POST(request: Request) {
-  const session = await getCurrentUser();
+  const { session, viewer } = await getPriceAccess();
   if (!session) {
     return Response.json({ ok: false, error: 'Please sign in to submit a request.' }, { status: 401 });
   }
@@ -51,18 +51,18 @@ export async function POST(request: Request) {
   }
 
   // Never trust the client's description, stock figure or price - look each line up.
-  // The saved lines are shown back on /cost, so they carry prices only for a mobile-verified session.
+  // The saved lines are shown back on /cost, so they carry prices only for an approved buyer (getPriceAccess).
   // The delivery charge is worked out too, so sales see the same figures the buyer saw. A list over the
   // online limit arrives here as a proforma invoice request; a heavy one as a quote request.
   const { pincode } = parsed.data;
   let lines, unknown: string[];
   let quote: Quote | null = null;
   try {
-    ({ lines, unknown, quote } = await quoteCart(parsed.data.items, pincode, !!session.mobile));
+    ({ lines, unknown, quote } = await quoteCart(parsed.data.items, pincode, viewer));
   } catch (err) {
     // Freight tables missing or unreadable: the request is still taken, without figures.
     console.error('Delivery charge could not be computed:', err);
-    ({ lines, unknown } = await resolveStockLines(parsed.data.items, !!session.mobile));
+    ({ lines, unknown } = await resolveStockLines(parsed.data.items, viewer));
   }
   const priced = quote?.status === 'OK' ? quote : null;
   const proforma = priced?.paymentMode === 'proforma';
