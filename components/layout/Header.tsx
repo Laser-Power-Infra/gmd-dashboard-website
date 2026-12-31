@@ -13,9 +13,13 @@ function activePage(pathname: string): string {
 }
 
 export default function Header({
+  desktopAuthSlot,
+  mobileAuthSlot,
   desktopAdminSlot,
   mobileAdminSlot,
 }: {
+  desktopAuthSlot?: ReactNode;
+  mobileAuthSlot?: ReactNode;
   desktopAdminSlot?: ReactNode;
   mobileAdminSlot?: ReactNode;
 }) {
@@ -249,6 +253,7 @@ export default function Header({
 
           {/* Hamburger Menu Toggler */}
           <div className="nav-actions">
+            {desktopAuthSlot}
             {desktopAdminSlot}
             <button className="hamburger-menu" onClick={toggleMobileMenu} aria-label="Toggle navigation">
               <i className={isMobileMenuOpen ? 'fas fa-times' : 'fas fa-bars'}></i>
@@ -260,7 +265,8 @@ export default function Header({
       {/* Mobile Drawer menu */}
       <div className={`mobile-drawer ${isMobileMenuOpen ? 'open' : ''}`}>
         <nav className="mobile-nav">
-          <ul>
+          {/* The slot links are rendered on the server and cannot close the drawer themselves. */}
+          <ul onClick={closeMobileMenu}>
             <li><Link href="/" onClick={handleLinkClick}>Home</Link></li>
             <li><Link href="/about" onClick={handleLinkClick}>About Us</Link></li>
             <li className="mobile-dropdown-item">
@@ -296,6 +302,7 @@ export default function Header({
             </li>
             <li><Link href="/#footer" onClick={handleLinkClick}>Contact</Link></li>
             <li><Link href="/cost" onClick={handleLinkClick}>Offer</Link></li>
+            {mobileAuthSlot}
             {mobileAdminSlot}
           </ul>
         </nav>

@@ -31,7 +31,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         <div className="mb-6 text-center">
           <h1 className="text-3xl font-bold text-slate-800">Sign In</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Access your dashboard
+            New here? Enter your mobile number and verify the OTP. That creates your account.
           </p>
         </div>
 
@@ -49,9 +49,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         </div>
 
         <p className="mt-6 text-center text-sm text-slate-500">
-          Don&apos;t have an account?{' '}
+          Prefer email and password?{' '}
           <Link href="/register" className="font-semibold text-[#7b3e41] hover:underline">
-            Create one
+            Create an account with email
           </Link>
         </p>
       </div>
