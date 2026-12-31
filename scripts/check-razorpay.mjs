@@ -58,12 +58,13 @@ let emails = 0;
 prisma.costRequest.updateMany = async () => ({ count: paidCount });
 prisma.costRequest.findUnique = async () => ({
   id: 'r1', company: 'Co', name: 'Full Name', email: 'e@x.com', gst: '29ABCDE1234F1Z5', quotedAmount: 12345,
+  status: 'PAID', razorpayPaymentId: 'pay_1', // what the row holds once the first call has marked it
   items: [{ valveType: 'Butterfly Valve', size: 'DN 300', pressure: 'PN 16', material: 'CI', endConnection: 'Flanged', quantity: 4, remarks: '' }],
 });
 process.env.ENQUIRY_WEBHOOK_URL = 'http://stub';
 let mail = null;
 globalThis.fetch = async (_url, init) => { emails += 1; mail = JSON.parse(init.body); return new Response('{"id":"x"}', { status: 200 }); };
-assert.equal(await markPaid('order_1', 'pay_1'), true);
+assert.equal(await markPaid('order_1', 'pay_1'), 'paid');
 assert.equal(emails, 1, 'first mark must email the business');
 assert.match(mail.subject, /Order confirmed/);
 for (const needle of ['Full Name', 'Co', 'e@x.com', '29ABCDE1234F1Z5', 'Butterfly Valve', 'qty 4', 'pay_1']) {
@@ -78,7 +79,7 @@ assert.equal(canPayOnline(99), false, 'under Rs 1 Razorpay rejects the order');
 assert.equal(canPayOnline(100), true);
 assert.equal(canPayOnline(null), false);
 paidCount = 0;
-assert.equal(await markPaid('order_1', 'pay_1'), false);
+assert.equal(await markPaid('order_1', 'pay_1'), 'already-paid');
 assert.equal(emails, 1, 'a replayed webhook must not email again');
 
 /* ── Webhook route: bad signature rejected, good one marks paid ── */

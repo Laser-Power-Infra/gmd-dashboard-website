@@ -6,6 +6,22 @@
  * Plain assert script, like the other checks here. No database, no SMS.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import module from 'node:module';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/* Node has no tsconfig "paths", so teach it the "@/" alias lib/otp.ts uses. */
+module.registerHooks({
+  resolve(spec, ctx, next) {
+    if (!spec.startsWith('@/')) return next(spec, ctx);
+    const base = path.join(root, spec.slice(2));
+    const file = ['.ts', '.tsx', ''].map((ext) => base + ext).find((p) => fs.existsSync(p));
+    return { url: pathToFileURL(file ?? base).href, shortCircuit: true };
+  },
+});
 
 process.env.NEXTAUTH_SECRET = 'check-secret';
 const { OTP_MAX_ATTEMPTS, hashOtp, otpBlocked, otpText } = await import('../lib/otp.ts');

@@ -30,8 +30,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /* Node has no tsconfig "paths", so teach it the "@/" alias the route uses. */
 module.registerHooks({
   resolve(spec, ctx, next) {
-    // ...and that "./schema" means "./schema.ts", which bundlers assume.
-    if (/^\.{1,2}\//.test(spec) && !path.extname(spec)) return next(`${spec}.ts`, ctx);
+    // Plain Node has no request scope, so the route's work after the response is not run here.
+    if (spec === 'next/server') return { url: 'data:text/javascript,export const after = () => {};', shortCircuit: true };
+    // ...and that "./schema" means "./schema.ts", which bundlers assume (in our own files, not in packages).
+    if (/^\.{1,2}\//.test(spec) && !path.extname(spec) && !ctx.parentURL?.includes('/node_modules/')) {
+      return next(`${spec}.ts`, ctx);
+    }
     if (!spec.startsWith('@/')) return next(spec, ctx);
     const base = path.join(root, spec.slice(2));
     const file = ['.ts', '.tsx', ''].map((ext) => base + ext).find((p) => fs.existsSync(p));
