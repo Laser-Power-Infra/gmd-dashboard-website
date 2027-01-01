@@ -2,7 +2,7 @@
 
 import { after } from 'next/server';
 
-import { needsOtp, rupees } from '@/app/purchase/catalog';
+import { canSendGst, needsOtp, rupees } from '@/app/purchase/catalog';
 import { quoteCart } from '@/app/purchase/data';
 import type { Quote } from '@/app/purchase/freight';
 import { getPriceAccess } from '@/app/purchase/priceAccess';
@@ -129,8 +129,18 @@ export async function startPurchase(input: unknown, pincode: unknown, expectedPa
 }
 
 /**
- * "Verify company GST" on /purchase. Saves the company and GSTIN on the signed-in account and puts
- * it in the staff queue at /admin/buyers. Nothing unlocks here: prices show only once staff approve.
+ * For the sign-in page, right after signing in: what to start the GST form with when this buyer should be
+ * asked for their company GST next. null = do not ask (staff, no verified mobile, or already sent/approved/blocked).
+ */
+export async function gstToAsk(): Promise<{ company: string; gst: string; rejected: boolean } | null> {
+  const { session, access, company, gstNumber } = await getPriceAccess();
+  if (session?.role !== 'USER' || !canSendGst(access)) return null;
+  return { company, gst: gstNumber, rejected: access === 'REJECTED' };
+}
+
+/**
+ * "Verify company GST" on /purchase and on the sign-in page. Saves the company and GSTIN on the signed-in
+ * account and puts it in the staff queue at /admin/buyers. Nothing unlocks here: prices show only once staff approve.
  */
 export async function submitGst(input: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
   const parsed = gstVerifySchema.safeParse(input);

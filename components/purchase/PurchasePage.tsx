@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import {
   FACETS,
   ORDERING_PAUSED,
+  canSendGst,
   catalogQuery,
   needsOtp,
   priceShown,
@@ -137,7 +138,7 @@ export default function PurchasePage({
         ? { text: 'GST sent. Price shows once we approve it', button: 'Waiting for approval', go: null }
         : access === 'BLOCKED'
           ? { text: 'Prices are not available for this account. Please contact us', button: 'Not available', go: null }
-          : access === 'NO_GST' || access === 'REJECTED'
+          : canSendGst(access)
             ? {
                 text: access === 'REJECTED' ? 'GST not approved. Check it and send it again' : 'Verify company GST to see price',
                 button: 'Verify company GST',

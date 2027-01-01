@@ -31,7 +31,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         <div className="mb-6 text-center">
           <h1 className="text-3xl font-bold text-slate-800">Sign In</h1>
           <p className="mt-1 text-sm text-slate-500">
-            New here? Enter your mobile number and verify the OTP. That creates your account.
+            New here? Enter your mobile number and verify the OTP. That creates your account. Then send your
+            company GST number to see prices.
           </p>
         </div>
 

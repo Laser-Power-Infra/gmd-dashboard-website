@@ -44,6 +44,9 @@ export function priceAccess(user: { mobile: string | null; gstStatus: string | n
   return s === 'PENDING' || s === 'REJECTED' || s === 'APPROVED' || s === 'BLOCKED' ? s : 'NO_GST';
 }
 
+/** Whether sending the company GST can change anything for this visitor: never sent, or sent and not approved. */
+export const canSendGst = (access: PriceAccess) => access === 'NO_GST' || access === 'REJECTED';
+
 /** How many different items one approved account may see the price of in a day. */
 export const PRICE_VIEWS_PER_DAY = 300;
 

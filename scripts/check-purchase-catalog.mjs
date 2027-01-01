@@ -24,6 +24,7 @@ import {
   priceShown,
   needsOtp,
   priceAccess,
+  canSendGst,
   allowPriceViews,
   PRICE_VIEWS_PER_DAY,
 } from '../app/purchase/catalog.ts';
@@ -255,6 +256,9 @@ assert.equal(priceAccess({ mobile: null, gstStatus: 'APPROVED' }), 'NO_MOBILE', 
 assert.equal(priceAccess({ mobile: MOBILE, gstStatus: null }), 'NO_GST', 'old accounts start without access');
 for (const status of ['PENDING', 'REJECTED', 'APPROVED', 'BLOCKED']) assert.equal(priceAccess({ mobile: MOBILE, gstStatus: status }), status);
 assert.equal(priceAccess({ mobile: MOBILE, gstStatus: 'approved' }), 'NO_GST', 'an unknown status opens nothing');
+// The GST form is offered only where sending it can change something (sign-in page and /purchase).
+for (const a of ['NO_GST', 'REJECTED']) assert.equal(canSendGst(a), true, `${a} may send the GST`);
+for (const a of ['SIGNED_OUT', 'NO_MOBILE', 'PENDING', 'APPROVED', 'BLOCKED']) assert.equal(canSendGst(a), false, `${a} is not asked for the GST`);
 
 /* ── Daily price limit: distinct items per account per day ── */
 assert.equal(PRICE_VIEWS_PER_DAY, 300);
