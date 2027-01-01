@@ -15,7 +15,7 @@
  * browser) and ordering/payment off on /purchase and /cost. true = prices shown to a buyer who
  * verified a mobile number by OTP and whose company GST staff approved (see priceAccess below).
  */
-export const SHOW_PRICES: boolean = false;
+export const SHOW_PRICES: boolean = true;
 
 /** The same switch, read the other way round by the code that hides prices. */
 export const ORDERING_PAUSED: boolean = !SHOW_PRICES;
